@@ -29,10 +29,12 @@ const LENS_BUBBLES = [
 ] as const;
 
 type Intent = "sell" | "buy" | "area" | "unknown";
-type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call";
+type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call" | "fly" | "ask";
 type RubyPayload = {
   point?: MapPoint;
+  target?: MapScanTarget;
   place?: MapPlace;
+  parameter?: string;
   url?: string | null;
   phone?: string | null;
 };
@@ -62,6 +64,25 @@ function companyWebsite(value: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+function parseRichText(value: string, target?: MapScanTarget, place?: MapPlace | null): LensPiece[] {
+  const pieces: LensPiece[] = [];
+  const token = /\[\[([^\]|]+)\|(fly|ask|orbit|route)\|([^\]]+)\]\]/gu;
+  let cursor = 0;
+  for (const match of value.matchAll(token)) {
+    const index = match.index ?? 0;
+    if (index > cursor) pieces.push({ text: value.slice(cursor, index) });
+    const [, label, action, parameter] = match;
+    pieces.push({
+      text: label.trim(),
+      action: action as RubyAction,
+      payload: { target, point: target, place: place ?? undefined, parameter: parameter.trim() },
+    });
+    cursor = index + match[0].length;
+  }
+  if (cursor < value.length) pieces.push({ text: value.slice(cursor) });
+  return pieces;
 }
 
 function useTypewriter(pieces: LensPiece[]) {
@@ -125,6 +146,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [minimized, setMinimized] = useState(false);
   const [busy, setBusy] = useState(false);
   const [point, setPoint] = useState<MapPoint | null>(null);
+  const [selectedTarget, setSelectedTarget] = useState<MapScanTarget | null>(null);
   const [approximate, setApproximate] = useState(false);
   const [place, setPlace] = useState<MapPlace | null>(null);
   const [analysis, setAnalysis] = useState<GeoIntelligence | null>(null);
@@ -150,6 +172,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     cancelVerdict();
     const request = ++scanRequest.current;
     const selectedPoint = { lat: selected.lat, lng: selected.lng };
+    setSelectedTarget(selected);
     setPoint(selectedPoint);
     setApproximate(isApproximate);
     setPlace(selectedPlace);
@@ -236,6 +259,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   function queueLiveScan(target: MapScanTarget) {
     scanRequest.current++;
     cancelVerdict();
+    setSelectedTarget(target);
     setPoint({ lat: target.lat, lng: target.lng });
     setPlace(null);
     setAnalysis(null);
@@ -248,8 +272,71 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     }, 400);
   }
 
-  function handleRubyLinkClick(action: RubyAction, payload: RubyPayload = {}) {
+  async function handleRubyLinkClick(action: RubyAction, payload: RubyPayload = {}) {
     setActiveAction(action);
+    if (action === "fly" && payload.parameter) {
+      try {
+        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+        await mapRef.current.flyToPlace(payload.parameter);
+      } catch (error) {
+        console.error("Nie udało się przelecieć do miejsca:", error);
+        setMapError(error instanceof Error ? error.message : "Nie udało się znaleźć wskazanego miejsca.");
+      }
+      return;
+    }
+    if (action === "ask" && payload.parameter) {
+      if (!selectedTarget) {
+        setMapError("Najpierw wybierz punkt na mapie.");
+        return;
+      }
+      cancelVerdict();
+      const request = ++scanRequest.current;
+      const controller = new AbortController();
+      verdictRequest.current = controller;
+      setVerdictBusy(true);
+      setMapError(null);
+      const parsedAqi = analysis?.airQuality?.aqiDisplay == null
+        ? undefined
+        : Number(analysis.airQuality.aqiDisplay);
+      try {
+        const response = await fetch("/api/geo/verdict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            ...selectedTarget,
+            customQuestion: payload.parameter,
+            nearestPlace: place ? {
+              name: place.name,
+              type: place.category ?? undefined,
+              rating: place.rating ?? undefined,
+              address: place.address ?? undefined,
+            } : null,
+            intelligence: {
+              elevation: analysis?.elevation ?? undefined,
+              weather: analysis?.weather
+                ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions]
+                  .filter(Boolean).join(", ") || undefined
+                : undefined,
+              aqi: parsedAqi != null && Number.isFinite(parsedAqi) ? parsedAqi : undefined,
+              sunshineHours: analysis?.solar?.maxSunshineHoursPerYear ?? undefined,
+            },
+          }),
+        });
+        if (!response.ok) throw new Error(`Odczyt pogłębiony: HTTP ${response.status}`);
+        const next = await response.json() as GeoVerdict;
+        if (request === scanRequest.current && !controller.signal.aborted) setVerdict(next);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Nie udało się uzyskać pogłębionego odczytu:", error);
+          setMapError("Nie udało się wygenerować pogłębionego odczytu.");
+        }
+      } finally {
+        if (verdictRequest.current === controller) verdictRequest.current = null;
+        if (request === scanRequest.current) setVerdictBusy(false);
+      }
+      return;
+    }
     if (action === "orbit" && payload.point) {
       try {
         if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -257,6 +344,35 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       } catch (error) {
         console.error("Nie udało się uruchomić przelotu:", error);
         setMapError("Nie udało się uruchomić przelotu 360°.");
+      }
+      return;
+    }
+    if (action === "route" && payload.point) {
+      try {
+        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+        if (!navigator.geolocation) throw new Error("Geolokalizacja nie jest dostępna w tej przeglądarce.");
+        const origin = await new Promise<MapPoint>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
+            (error) => reject(new Error(error.message || "Nie udało się ustalić Twojej lokalizacji.")),
+            { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 },
+          );
+        });
+        const response = await fetch("/api/geo/route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ origin, destination: payload.point, mode: "DRIVE" }),
+        });
+        if (!response.ok) throw new Error(`Wyznaczanie trasy: HTTP ${response.status}`);
+        const result: { distanceMeters: number; durationSeconds: number; encodedPolyline: string } = await response.json();
+        await mapRef.current.drawRoute(result.encodedPolyline);
+        const distance = result.distanceMeters >= 1000
+          ? `${(result.distanceMeters / 1000).toFixed(1)} km`
+          : `${Math.round(result.distanceMeters)} m`;
+        setMessage(`Trasa samochodowa: ${distance}, około ${Math.round(result.durationSeconds / 60)} min.`);
+      } catch (error) {
+        console.error("Nie udało się wyznaczyć trasy:", error);
+        setMapError(error instanceof Error ? error.message : "Nie udało się wyznaczyć trasy.");
       }
       return;
     }
@@ -269,19 +385,9 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     const selectedPoint = point ?? place?.location ?? undefined;
     if (scanBusy && !verdict) pieces.push({ text: "Skanowanie geoprzestrzenne…" });
     if (verdict) {
-      pieces.push(
-        { text: verdict.title },
-        { text: `\n${verdict.verdict}` },
-        { text: "\n" },
-      );
-      for (const [index, link] of verdict.links.entries()) {
-        if (index > 0) pieces.push({ text: " " });
-        pieces.push({
-          text: link.label,
-          action: link.action,
-          payload: { point: selectedPoint, place: place ?? undefined },
-        });
-      }
+      pieces.push({ text: verdict.entityName }, { text: "\n" });
+      pieces.push(...parseRichText(verdict.richText, selectedTarget ?? undefined, place));
+      pieces.push({ text: "\n" });
     } else if (!scanBusy && place) {
       pieces.push({ text: place.name, action: "place", payload: { place, point: selectedPoint } }, { text: "\n" });
       pieces.push({
@@ -319,7 +425,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     if (approximate && !verdict) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
     if (message) pieces.push({ text: `\n${message}` });
     return pieces;
-  }, [analysis, approximate, mapError, message, place, point, scanBusy, verdict, verdictBusy]);
+  }, [analysis, approximate, mapError, message, place, point, scanBusy, selectedTarget, verdict, verdictBusy]);
   const { typed, complete } = useTypewriter(lensPieces);
 
   useEffect(() => {
