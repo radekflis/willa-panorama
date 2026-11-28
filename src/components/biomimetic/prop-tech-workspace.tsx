@@ -299,7 +299,20 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     if (action === "fly" && payload.parameter) {
       try {
         if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-        await mapRef.current.flyToPlace(payload.parameter);
+        setMapError(null);
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(payload.parameter)}`);
+        if (!response.ok) throw new Error(`Wyszukiwanie miejsca: HTTP ${response.status}`);
+        const results: Array<{ lat: string; lon: string }> = await response.json();
+        const result = results[0];
+        if (!result) throw new Error(`Nie znaleziono miejsca: ${payload.parameter}`);
+        const lat = Number(result.lat);
+        const lng = Number(result.lon);
+        if (!result.lat || !result.lon || !Number.isFinite(lat) || !Number.isFinite(lng) ||
+          lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+          throw new Error("Wyszukiwanie miejsca zwróciło nieprawidłowe współrzędne.");
+        }
+        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+        mapRef.current.flyToPoint({ lat, lng });
       } catch (error) {
         console.error("Nie udało się przelecieć do miejsca:", error);
         setMapError(error instanceof Error ? error.message : "Nie udało się znaleźć wskazanego miejsca.");
@@ -571,7 +584,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               </button>
             )}
             <div className="bottle-scroll-curvature-mask relative z-10 h-full w-full">
-              <div ref={bottleScrollRef} className="bottle-scroll-surface h-full w-full overflow-y-auto overscroll-contain whitespace-pre-wrap px-[8px] pb-[25px] pt-[5px] pr-6">
+              <div ref={bottleScrollRef} className={`bottle-scroll-surface h-full w-full overflow-y-auto overscroll-contain whitespace-pre-wrap px-[8px] pb-[25px] pt-[5px] ${intentTrail.length > 0 ? "pr-20" : "pr-6"}`}>
                 {typedPieces}
                 <span aria-hidden="true" className="bottle-laser-spark" />
               </div>

@@ -32,7 +32,7 @@ export type NearbyPlace = {
 export type PropertyMapHandle = {
   searchNearby: (point: MapPoint) => Promise<NearbyPlace[]>;
   searchNearest: (point: MapPoint) => Promise<MapPlace | null>;
-  flyToPlace: (query: string) => Promise<void>;
+  flyToPoint: (point: MapPoint) => void;
   openPlace: (id: string) => void;
   orbit: (point: MapPoint) => void;
   getCenter: () => MapPoint;
@@ -83,9 +83,9 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
       return controls.current.searchNearest(point);
     },
-    flyToPlace: async (query) => {
+    flyToPoint: (point) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
-      await controls.current.flyToPlace(query);
+      controls.current.flyToPoint(point);
     },
     openPlace: (id) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -343,22 +343,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         controls.current = {
           searchNearby,
           searchNearest,
-          flyToPlace: async (query) => {
-            const { Geocoder } = await google.maps.importLibrary("geocoding");
-            const response = await new Geocoder().geocode({ address: query, language: "pl", region: "PL" });
-            const result = response.results[0];
-            const location = result?.geometry.location;
-            if (!location) throw new Error(`Nie znaleziono miejsca: ${query}`);
-            const types = result.types ?? [];
-            const range = types.includes("country") ? 800_000
-              : types.includes("administrative_area_level_1") ? 350_000
-                : types.includes("island") || types.includes("natural_feature") ? 180_000
-                  : types.includes("locality") ? 25_000
-                    : types.includes("sublocality") || types.includes("administrative_area_level_2") ? 8_000
-                      : types.includes("route") ? 3_000
-                        : 1_000;
-            const point = { lat: location.lat(), lng: location.lng() };
-            flyTo(point, range);
+          flyToPoint: (point) => {
+            const range = flyTo(point);
             callbacks.current.onPoint({ ...point, range, surgeScore: "SURGE" }, false);
           },
           openPlace: (id) => { void openPlace(id); },
