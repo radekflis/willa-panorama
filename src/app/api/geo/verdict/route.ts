@@ -193,7 +193,7 @@ async function generateRichText(
     },
   );
   let response = await requestGemini("gemini-3.8-flash");
-  if (response.status === 503 || response.status === 429) {
+  if (response.status === 503) {
     await response.body?.cancel();
     await delay(800, undefined, { signal });
     response = await requestGemini("gemini-3.8-flash");

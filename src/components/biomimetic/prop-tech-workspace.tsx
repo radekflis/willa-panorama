@@ -11,7 +11,7 @@ import {
 import type { PropertyDetailData } from "./biomimetic-property-detail";
 import { predictSuffix } from "./crystal-prediction";
 import type { GeoIntelligence } from "@/app/api/geo/intelligence/route";
-import type { GeoVerdict } from "@/app/api/geo/verdict/route";
+import type { GeoVerdict, GeoVerdictScale } from "@/app/api/geo/verdict/route";
 
 export interface WorkspaceProperty extends PropertyDetailData {
   priceNumeric: number;
@@ -43,6 +43,13 @@ type LensPiece = {
   action?: RubyAction;
   payload?: RubyPayload;
 };
+
+function verdictCacheKey(target: MapScanTarget, intentTrail: string[]): string {
+  const scale: GeoVerdictScale = target.range > 150_000 ? "MACRO"
+    : target.range >= 15_000 ? "REGIONAL"
+      : target.range >= 1_500 ? "LOCAL" : "MICRO";
+  return `${target.lat.toFixed(2)}_${target.lng.toFixed(2)}_${scale}_${intentTrail.join(",")}`;
+}
 
 function localIntent(text: string): Intent {
   const value = text.toLocaleLowerCase("pl");
@@ -136,6 +143,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const verdictRequest = useRef<AbortController | null>(null);
   const verdictTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentTrailRef = useRef<string[]>([]);
+  const verdictCache = useRef(new Map<string, GeoVerdict>());
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -174,16 +182,20 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     cancelVerdict();
     const request = ++scanRequest.current;
     const selectedPoint = { lat: selected.lat, lng: selected.lng };
+    const trail = intentTrailRef.current;
+    const cacheKey = verdictCacheKey(selected, trail);
+    const cachedVerdict = verdictCache.current.get(cacheKey);
     setSelectedTarget(selected);
     setPoint(selectedPoint);
     setApproximate(isApproximate);
     setPlace(selectedPlace);
     setAnalysis(null);
-    setVerdict(null);
-    setScanBusy(true);
+    setVerdict(cachedVerdict ?? null);
+    setScanBusy(!cachedVerdict);
     setVerdictBusy(false);
     setMapError(null);
     setMessage(null);
+    if (cachedVerdict) return;
 
     const [intelligence, nearest] = await Promise.allSettled([
       (async () => {
@@ -230,7 +242,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         signal: controller.signal,
         body: JSON.stringify({
           ...selected,
-          intentTrail: intentTrailRef.current,
+          intentTrail: trail,
           nearestPlace: nearestPlace ? {
             name: nearestPlace.name,
             type: nearestPlace.category ?? undefined,
@@ -248,6 +260,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       if (!response.ok) throw new Error(`Werdykt geograficzny: HTTP ${response.status}`);
       const next = await response.json() as GeoVerdict;
       if (request !== scanRequest.current || controller.signal.aborted) return;
+      if (next.source === "gemini") verdictCache.current.set(cacheKey, next);
       setVerdict(next);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -272,7 +285,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     verdictTimer.current = setTimeout(() => {
       verdictTimer.current = null;
       void scanPoint(target, true);
-    }, 400);
+    }, 1200);
   }
 
   async function handleRubyLinkClick(label: string, action: RubyAction, payload: RubyPayload = {}) {
