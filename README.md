@@ -11,8 +11,8 @@ Mapa domyślnie wykorzystuje fotorealistyczny widok 3D Google Maps z natywnymi
 kontrolkami oraz pinami miejsc w pobliżu. Kliknięcie miejsca otwiera jego
 szczegóły w aplikacji. Kliknięcie pustego miejsca otwiera kartę punktu;
 przytrzymanie lub prawy przycisk myszy wybiera przybliżony środek mapy.
-Z karty można wyszukać miejsca, przeanalizować punkt lub zapisać szkic
-nieruchomości z jego współrzędnymi. Zapis szkicu wymaga zalogowania.
+Z karty można przeanalizować punkt i wyszukać miejsca w promieniu 2 km.
+Karta miejsca umożliwia rozwinięcie szczegółów i wyznaczenie trasy na mapie.
 Centralne okno AI można zminimalizować i przywrócić przyciskiem u dołu ekranu.
 Obsługa zapytań w oknie AI zostanie podłączona w kolejnym etapie.
 Widok 3D oraz Street View zależą od dostępności danych Google w danej
@@ -28,12 +28,11 @@ lokalizacji, a zapytania mogą generować opłaty. Wyniki są przechowywane prze
 Endpoint analizy jest publiczny, dlatego przed publicznym wdrożeniem należy
 ograniczyć dostęp lub liczbę wywołań oraz ustawić limity kosztów Google Cloud.
 
-Liczniki w promieniu 1 km korzystają z Places Aggregate API, a czas i dystans
-do miejsc z Routes API. Włącz obie usługi dla klucza serwerowego; każde
-wybranie punktu lub miejsca wykonuje pięć zapytań o liczniki, a wybór miejsca
-także trzy zapytania o trasy. Punktem początkowym trasy jest ostatni wybrany
-punkt albo aktualny środek mapy. Przytrzymanie wybiera przybliżony środek,
-nie współrzędne palca. Publiczne endpointy `/api/geo/insights` i
-`/api/geo/route` wymagają przed wdrożeniem ograniczenia dostępu lub liczby
-wywołań oraz limitów kosztów Google Cloud. Dostępność tras i danych zależy od
-lokalizacji i konfiguracji usług.
+Czas, dystans i linia trasy korzystają z Routes API, które należy włączyć dla
+klucza serwerowego. Trasa jest wyznaczana dla wybranego trybu podróży; punkt
+początkowy można wpisać lub użyć lokalizacji przeglądarki. Jeśli lokalizacja
+jest niedostępna, używany jest aktualny środek mapy. Przytrzymanie wybiera
+przybliżony środek, nie współrzędne palca. Publiczne endpointy
+`/api/geo/insights` i `/api/geo/route` wymagają przed wdrożeniem ograniczenia
+dostępu lub liczby wywołań oraz limitów kosztów Google Cloud. Dostępność tras
+i danych zależy od lokalizacji i konfiguracji usług.

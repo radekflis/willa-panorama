@@ -30,6 +30,8 @@ export type PropertyMapHandle = {
   openPlace: (id: string) => void;
   orbit: (point: MapPoint) => void;
   getCenter: () => MapPoint;
+  drawRoute: (encodedPolyline: string) => Promise<void>;
+  clearRoute: () => void;
 };
 
 const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -82,6 +84,11 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
       return controls.current.getCenter();
     },
+    drawRoute: async (encodedPolyline) => {
+      if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
+      await controls.current.drawRoute(encodedPolyline);
+    },
+    clearRoute: () => controls.current?.clearRoute(),
   }), []);
 
   useEffect(() => {
@@ -101,7 +108,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           setOptions({ key: apiKey, v: "beta", language: "pl", region: "PL" });
           loaderConfigured = true;
         }
-        const { Map3DElement, MapMode, Marker3DInteractiveElement } = await google.maps.importLibrary("maps3d");
+        const { Map3DElement, MapMode, Marker3DInteractiveElement, Polyline3DElement } = await google.maps.importLibrary("maps3d");
         const { PinElement } = await google.maps.importLibrary("marker");
         if (cancelled || !containerRef.current) return;
         const element = new Map3DElement({
@@ -117,6 +124,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         let nearbyMarkers: google.maps.maps3d.Marker3DInteractiveElement[] = [];
         let nearbyPlaces = new Map<string, google.maps.places.Place>();
         let pointMarker: google.maps.maps3d.Marker3DInteractiveElement | null = null;
+        let routeLine: google.maps.maps3d.Polyline3DElement | null = null;
+        let routeGeneration = 0;
         let selection = 0;
         let search = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
@@ -248,6 +257,25 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             if (!center) throw new Error("Nie udało się ustalić środka mapy.");
             return { lat: center.lat, lng: center.lng };
           },
+          drawRoute: async (encodedPolyline) => {
+            const generation = ++routeGeneration;
+            const { encoding } = await google.maps.importLibrary("geometry");
+            const coordinates = encoding.decodePath(encodedPolyline).map((point) => ({
+              lat: point.lat(), lng: point.lng(), altitude: 4,
+            }));
+            if (coordinates.length < 2) throw new Error("Nieprawidłowa linia trasy.");
+            if (cancelled || generation !== routeGeneration) return;
+            routeLine?.remove();
+            routeLine = new Polyline3DElement({
+              path: coordinates, altitudeMode: "CLAMP_TO_GROUND", strokeColor: "#1a73e8", strokeWidth: 8,
+            });
+            element.append(routeLine);
+          },
+          clearRoute: () => {
+            routeGeneration++;
+            routeLine?.remove();
+            routeLine = null;
+          },
         };
 
         const onMapClick = (event: google.maps.maps3d.LocationClickEvent | google.maps.maps3d.PlaceClickEvent) => {
@@ -316,6 +344,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         element.addEventListener("contextmenu", onContextMenu, true);
         cleanup = () => {
           cancelPress();
+          routeGeneration++;
+          routeLine?.remove();
           element.removeEventListener("gmp-click", onMapClick);
           element.removeEventListener("gmp-error", onMap3DError);
           element.removeEventListener("pointerdown", onPointerDown, true);

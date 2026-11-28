@@ -17,13 +17,19 @@ export interface WorkspaceProperty extends PropertyDetailData {
 
 const TYPES = ["dom", "mieszkanie", "działkę", "apartament"];
 const LOCATIONS = ["w województwie pomorskim", "w dolnośląskim", "w mazowieckim", "nad jeziorem", "w górach"];
-const ROUTE_MODES: Array<{ value: RouteMode; label: string; travelLabel: string }> = [
-  { value: "DRIVE", label: "Auto", travelLabel: "autem" },
-  { value: "WALK", label: "Pieszo", travelLabel: "pieszo" },
-  { value: "BICYCLE", label: "Rower", travelLabel: "rowerem" },
+const ROUTE_MODES: Array<{ value: RouteMode; label: string }> = [
+  { value: "DRIVE", label: "Auto" },
+  { value: "WALK", label: "Pieszo" },
+  { value: "BICYCLE", label: "Rower" },
 ];
 
 type Intent = "sell" | "buy" | "area" | "unknown";
+type RouteEndpoint =
+  | { kind: "current"; label: string }
+  | { kind: "point"; label: string; point: MapPoint }
+  | { kind: "address"; label: string };
+
+const CURRENT_LOCATION: RouteEndpoint = { kind: "current", label: "Moja lokalizacja" };
 
 function localIntent(text: string): Intent {
   const value = text.toLocaleLowerCase("pl");
@@ -58,12 +64,9 @@ function distanceKm(origin: MapPoint, destination: MapPoint): number {
 export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
   const mapRef = useRef<PropertyMapHandle>(null);
   const analysisRequest = useRef(0);
   const routeRequest = useRef(0);
-  const selectedOrigin = useRef<MapPoint | null>(null);
-  const placeOrigin = useRef<MapPoint | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
   const [caretAtEnd, setCaretAtEnd] = useState(true);
@@ -78,56 +81,128 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [analysis, setAnalysis] = useState<GeoIntelligence | null>(null);
   const [analysisBusy, setAnalysisBusy] = useState(false);
+  const [analysisFailed, setAnalysisFailed] = useState(false);
   const [nearbyPlaces, setNearbyPlaces] = useState<NearbyPlace[] | null>(null);
-  const [routes, setRoutes] = useState<Partial<Record<RouteMode, RouteResult>>>({});
+  const [expanded, setExpanded] = useState(false);
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [routeOrigin, setRouteOrigin] = useState<RouteEndpoint>(CURRENT_LOCATION);
+  const [routeDestination, setRouteDestination] = useState<RouteEndpoint>({ kind: "address", label: "" });
+  const [routeResult, setRouteResult] = useState<RouteResult | null>(null);
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeMode, setRouteMode] = useState<RouteMode>("DRIVE");
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
+
+  function clearRoute() {
+    routeRequest.current++;
+    mapRef.current?.clearRoute();
+    setRouteResult(null);
+    setRouteBusy(false);
+    setRouteNotice(null);
+  }
+
+  function closeRoute() {
+    clearRoute();
+    setRouteOpen(false);
+  }
 
   function showPoint(next: MapPoint, isApproximate: boolean) {
     analysisRequest.current++;
-    routeRequest.current++;
-    panelRef.current?.scrollTo({ top: 0 });
-    selectedOrigin.current = next;
+    closeRoute();
+    setExpanded(false);
     setPoint(next);
     setApproximate(isApproximate);
     setPlace(null);
     setPlaceLoading(false);
     setAnalysis(null);
     setAnalysisBusy(false);
+    setAnalysisFailed(false);
     setNearbyPlaces(null);
-    setRoutes({});
-    setRouteBusy(false);
     setPanelOpen(true);
     setMapError(null);
   }
 
-  async function loadRoutes(origin: MapPoint, destination: MapPoint) {
+  async function loadRoute(origin: RouteEndpoint, destination: RouteEndpoint, mode: RouteMode) {
     const request = ++routeRequest.current;
+    mapRef.current?.clearRoute();
     setRouteBusy(true);
-    setRoutes({});
-    const results = await Promise.allSettled(ROUTE_MODES.map(async ({ value }) => {
+    setRouteResult(null);
+    setRouteNotice(null);
+    setMapError(null);
+    try {
+      if (!origin.label.trim() || !destination.label.trim()) throw new Error("Wpisz punkt początkowy i docelowy.");
+      let current: MapPoint | null = null;
+      if (origin.kind === "current" || destination.kind === "current") {
+        current = await new Promise<MapPoint | null>((resolve) => {
+          if (!navigator.geolocation) { resolve(null); return; }
+          navigator.geolocation.getCurrentPosition(
+            (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+            () => resolve(null),
+            { timeout: 10000, maximumAge: 60000 },
+          );
+        });
+        if (request !== routeRequest.current) return;
+        if (!current) {
+          if (!mapRef.current) throw new Error("Nie można ustalić lokalizacji ani środka mapy.");
+          current = mapRef.current.getCenter();
+          setRouteNotice("Lokalizacja niedostępna — użyto środka mapy.");
+        }
+      }
+      const endpoint = (value: RouteEndpoint) => value.kind === "address"
+        ? { address: value.label.trim() }
+        : { point: value.kind === "point" ? value.point : current };
+      const from = endpoint(origin);
+      const to = endpoint(destination);
       const response = await fetch("/api/geo/route", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ origin, destination, mode: value }),
+        body: JSON.stringify({
+          origin: from.point, originAddress: from.address,
+          destination: to.point, destinationAddress: to.address, mode,
+        }),
       });
-      if (!response.ok) throw new Error(`${value}: HTTP ${response.status}`);
-      return [value, await response.json() as RouteResult] as const;
-    }));
-    if (request !== routeRequest.current) return;
-    const next: Partial<Record<RouteMode, RouteResult>> = {};
-    for (const result of results) {
-      if (result.status === "fulfilled") next[result.value[0]] = result.value[1];
-      else console.error("Nie udało się wyznaczyć trasy:", result.reason);
+      if (!response.ok) throw new Error(`Trasa: HTTP ${response.status}`);
+      const result: RouteResult = await response.json();
+      if (request !== routeRequest.current) return;
+      if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+      await mapRef.current.drawRoute(result.encodedPolyline);
+      if (request === routeRequest.current) setRouteResult(result);
+    } catch (error) {
+      console.error("Nie udało się wyznaczyć trasy:", error);
+      if (request === routeRequest.current) {
+        setMapError(error instanceof Error && error.message === "Wpisz punkt początkowy i docelowy."
+          ? error.message : "Nie udało się wyznaczyć lub wyświetlić trasy. Sprawdź adres i spróbuj ponownie.");
+      }
+    } finally {
+      if (request === routeRequest.current) setRouteBusy(false);
     }
-    setRoutes(next);
-    setRouteBusy(false);
-    if (Object.keys(next).length === 0) setMapError("Nie udało się wyznaczyć trasy do wybranego miejsca.");
+  }
+
+  function openRoute(selectedPlace: MapPlace) {
+    const destination: RouteEndpoint = selectedPlace.location
+      ? { kind: "point", label: selectedPlace.address ? `${selectedPlace.name}, ${selectedPlace.address}` : selectedPlace.name, point: selectedPlace.location }
+      : { kind: "address", label: selectedPlace.address || selectedPlace.name };
+    setRouteOrigin(CURRENT_LOCATION);
+    setRouteDestination(destination);
+    setRouteMode("DRIVE");
+    setExpanded(false);
+    setRouteOpen(true);
+    void loadRoute(CURRENT_LOCATION, destination, "DRIVE");
+  }
+
+  function orbit(location: MapPoint) {
+    try {
+      if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+      mapRef.current.orbit(location);
+    } catch (error) {
+      console.error("Nie udało się uruchomić przelotu:", error);
+      setMapError("Nie udało się uruchomić przelotu.");
+    }
   }
 
   async function analyzePoint(selected: MapPoint) {
     const request = ++analysisRequest.current;
     setAnalysisBusy(true);
+    setAnalysisFailed(false);
     setAnalysis(null);
     setNearbyPlaces(null);
     setMapError(null);
@@ -159,7 +234,10 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       const detail = nearby.reason instanceof Error ? nearby.reason.message : String(nearby.reason);
       errors.push(`Diagnostyka Places: ${detail}`);
     }
-    if (errors.length) setMapError(errors.join(" "));
+    if (errors.length) {
+      setAnalysisFailed(true);
+      setMapError(errors.join(" "));
+    }
     setAnalysisBusy(false);
   }
 
@@ -223,18 +301,10 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         onPoint={showPoint}
         onPlaceLoading={() => {
           analysisRequest.current++;
-          routeRequest.current++;
-          panelRef.current?.scrollTo({ top: 0 });
-          try {
-            placeOrigin.current = selectedOrigin.current ?? mapRef.current?.getCenter() ?? null;
-          } catch (error) {
-            console.error("Nie udało się ustalić punktu początkowego trasy:", error);
-            placeOrigin.current = null;
-          }
+          closeRoute();
+          setExpanded(false);
           setAnalysisBusy(false);
           setPlace(null);
-          setRoutes({});
-          setRouteBusy(false);
           setMapError(null);
           setPlaceLoading(true);
           setPanelOpen(true);
@@ -242,99 +312,138 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         onPlace={(next) => {
           setPlace(next);
           setPlaceLoading(false);
-          if (next.location) {
-            if (placeOrigin.current) void loadRoutes(placeOrigin.current, next.location);
-            else setMapError("Nie udało się ustalić punktu początkowego trasy.");
-          } else {
-            setMapError("Brak współrzędnych miejsca; nie można wyznaczyć trasy.");
-          }
         }}
       />
 
-      {panelOpen && <aside ref={panelRef} aria-label={place ? "Szczegóły miejsca" : "Wybrany punkt"} className="crystal-dialog fixed right-3 top-3 z-30 max-h-[240px] w-[86vw] max-w-[345px] overflow-y-auto rounded-[24px] p-3.5">
-        <button type="button" className="crystal-chip float-right px-2 py-1 text-sm" aria-label="Zamknij kartę" onClick={() => { analysisRequest.current++; setPanelOpen(false); }}>×</button>
+      {panelOpen && <aside aria-label={routeOpen ? "Nawigacja" : place ? "Szczegóły miejsca" : "Wybrany punkt"} className="crystal-dialog fixed right-4 top-4 z-30 min-h-[90px] w-[86vw] max-w-[345px] rounded-[24px] p-3.5">
+        <button type="button" className="crystal-chip float-right px-2 py-1 text-sm" aria-label="Zamknij kartę" onClick={() => {
+          analysisRequest.current++;
+          closeRoute();
+          setPanelOpen(false);
+        }}>×</button>
         {placeLoading && <p role="status">Ładowanie miejsca…</p>}
         {place && <>
-          {point && <button type="button" className="crystal-chip mb-2 px-2 py-1 text-xs" onClick={() => {
-            routeRequest.current++;
-            panelRef.current?.scrollTo({ top: 0 });
-            setPlace(null);
-            setRoutes({});
-            setRouteBusy(false);
-            setMapError(null);
-          }}>← Wróć do punktu</button>}
-          <h2 className="pr-10 text-lg font-semibold">{place.name}</h2>
-          {place.photo && <div className="mt-2">
-            {/* Zdjęcia Places mają dynamiczne adresy i wymagają podania autorów. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={place.photo} alt={place.name} className="h-36 w-full rounded-xl object-cover" />
-            {place.photoAuthors.length > 0 && <p className="text-xs">Zdjęcie: {place.photoAuthors.join(", ")}</p>}
+          <h2 className="truncate pr-3 text-lg font-semibold">{place.name}</h2>
+          <p className="truncate text-sm">{place.category || "Miejsce"}{place.rating != null && ` · ★ ${place.rating}`}</p>
+          {!routeOpen && <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => openRoute(place)}>Trasa</button>
+            <button type="button" className="crystal-chip px-2 py-1 text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Zwiń ▴" : "Więcej ▾"}</button>
+            {place.location && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => place.location && orbit(place.location)}>Przelot 360°</button>}
           </div>}
-          {place.category && <p className="mt-2 text-sm">{place.category}</p>}
-          {place.rating != null && <p className="text-sm">★ {place.rating}{place.ratingCount != null && ` (${place.ratingCount} ocen)`}</p>}
-          {place.address && <p className="mt-1 text-sm">{place.address}</p>}
-          {place.hours.length > 0 && <div className="mt-2 text-xs"><h3 className="font-semibold">Godziny otwarcia</h3>{place.hours.map((line) => <p key={line}>{line}</p>)}</div>}
-          {place.attributions.length > 0 && <p className="mt-2 text-xs">Dane: {place.attributions.join(", ")}</p>}
-          <p className="mt-2 text-xs">Dane miejsc: Google Maps</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {place.phone && <a className="crystal-chip px-3 py-2 text-sm" href={`tel:${place.phone.replace(/[^\d+]/g, "")}`}>Zadzwoń</a>}
-            {companyWebsite(place.website) && <a className="crystal-chip px-3 py-2 text-sm" href={companyWebsite(place.website) ?? undefined} target="_blank" rel="noopener noreferrer">Strona firmy</a>}
-            {place.location && <button className="crystal-chip px-3 py-2 text-sm" type="button" onClick={() => {
-              if (!place.location) return;
-              try { mapRef.current?.orbit(place.location); } catch (error) { console.error(error); setMapError("Nie udało się uruchomić przelotu."); }
-            }}>Przelot 360°</button>}
-          </div>
-          {routeBusy && <p role="status" className="mt-3 text-sm">Wyznaczanie tras…</p>}
-          {Object.keys(routes).length > 0 && <section className="mt-3 text-sm">
-            <h3 className="font-semibold">Dystans i czas dojazdu</h3>
-            <div className="mt-2 flex gap-1">
-              {ROUTE_MODES.map((mode) => <button
-                key={mode.value}
-                type="button"
-                className={`crystal-chip px-2 py-1 text-xs ${routeMode === mode.value ? "ring-1 ring-white" : ""}`}
-                aria-pressed={routeMode === mode.value}
-                onClick={() => setRouteMode(mode.value)}
-              >{mode.label}</button>)}
-            </div>
-            {routes[routeMode] ? <p className="mt-2">
-              {((routes[routeMode]?.distanceMeters ?? 0) / 1000).toLocaleString("pl-PL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km
-              {" · "}{Math.max(1, Math.round((routes[routeMode]?.durationSeconds ?? 0) / 60))} min{" "}
-              {ROUTE_MODES.find(({ value }) => value === routeMode)?.travelLabel}
-            </p> : <p className="mt-2 text-xs">Brak trasy dla wybranego trybu.</p>}
-          </section>}
         </>}
         {point && !place && !placeLoading && <>
           <h2 className="pr-10 text-lg font-semibold">Wybrany punkt</h2>
-          {approximate && <p className="mt-1 text-xs">Wybrano środek mapy, ponieważ dokładne współrzędne przytrzymania nie są dostępne.</p>}
-          <p className="mt-1 text-sm">{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</p>
-          <button type="button" className="crystal-chip mt-3 px-3 py-2 text-sm disabled:opacity-50" disabled={analysisBusy} onClick={() => void analyzePoint(point)}>{analysisBusy ? "Analizowanie…" : "Analiza punktu AI"}</button>
-          {analysis && <div className="mt-3 space-y-1 text-sm">
-            <p>Wysokość: {analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}</p>
-            <p>Pogoda: {analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}</p>
-            <p>Powietrze: {analysis.airQuality ? [analysis.airQuality.aqiDisplay, analysis.airQuality.category].filter(Boolean).join(" · ") || "brak danych" : "brak danych"}</p>
-            <p>Słońce: {analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}</p>
-          </div>}
-          {nearbyPlaces && <section className="mt-3 text-sm">
-            <h3 className="font-semibold">Miejsca w promieniu 2 km</h3>
-            {nearbyPlaces.length ? <ul className="mt-2 space-y-2">
-              {nearbyPlaces.map((nearbyPlace) => <li key={nearbyPlace.id}>
-                <button type="button" className="crystal-chip w-full px-3 py-2 text-left text-sm" onClick={() => {
-                  try {
-                    if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-                    mapRef.current.openPlace(nearbyPlace.id);
-                  } catch (error) {
-                    console.error("Nie udało się otworzyć miejsca:", error);
-                    setMapError("Nie udało się otworzyć miejsca.");
-                  }
-                }}>
-                  {nearbyPlace.name} · {nearbyPlace.category || "Miejsce"}{nearbyPlace.rating != null && ` · ★ ${nearbyPlace.rating}`}
-                  {nearbyPlace.location && ` · ${distanceKm(point, nearbyPlace.location).toLocaleString("pl-PL", { maximumFractionDigits: 1 })} km w linii prostej`}
-                </button>
-              </li>)}
-            </ul> : <p className="mt-1">Nie znaleziono miejsc w pobliżu.</p>}
-            <p className="mt-2 text-xs">Dane miejsc: Google Maps</p>
-          </section>}
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button type="button" className="crystal-chip px-2 py-1 text-xs" aria-expanded={expanded} onClick={() => {
+              if (!expanded && !analysisBusy && !analysis && !nearbyPlaces) void analyzePoint(point);
+              setExpanded(!expanded);
+            }}>{expanded ? "Zwiń ▴" : "Analiza punktu AI"}</button>
+            <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => orbit(point)}>Przelot 360°</button>
+          </div>
         </>}
+        <div className={`grid transition-all duration-300 ease-out motion-reduce:transition-none ${expanded || routeOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`} inert={!expanded && !routeOpen}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="mt-3 max-h-[min(300px,calc(100dvh-180px))] overflow-y-auto rounded-xl bg-white/10 p-2 shadow-lg">
+              {routeOpen && <form className="space-y-2 text-sm" onSubmit={(event) => {
+                event.preventDefault();
+                void loadRoute(routeOrigin, routeDestination, routeMode);
+              }}>
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <label className="block text-xs">Skąd
+                      <input className="mt-1 w-full rounded-lg bg-white/90 px-2 py-1.5 text-sm text-neutral-900" value={routeOrigin.label} maxLength={500} onChange={(event) => {
+                        clearRoute();
+                        setRouteOrigin({ kind: "address", label: event.target.value });
+                      }} />
+                    </label>
+                    <label className="block text-xs">Dokąd
+                      <input className="mt-1 w-full rounded-lg bg-white/90 px-2 py-1.5 text-sm text-neutral-900" value={routeDestination.label} maxLength={500} onChange={(event) => {
+                        clearRoute();
+                        setRouteDestination({ kind: "address", label: event.target.value });
+                      }} />
+                    </label>
+                  </div>
+                  <button type="button" className="crystal-chip px-2 py-2" aria-label="Zamień kierunek trasy" onClick={() => {
+                    setRouteOrigin(routeDestination);
+                    setRouteDestination(routeOrigin);
+                    void loadRoute(routeDestination, routeOrigin, routeMode);
+                  }}>⇅</button>
+                </div>
+                <button type="button" className="text-xs underline" onClick={() => {
+                  const currentIsDestination = routeDestination.kind === "current";
+                  if (currentIsDestination) setRouteDestination(CURRENT_LOCATION);
+                  else setRouteOrigin(CURRENT_LOCATION);
+                  void loadRoute(currentIsDestination ? routeOrigin : CURRENT_LOCATION, currentIsDestination ? CURRENT_LOCATION : routeDestination, routeMode);
+                }}>Użyj mojej lokalizacji</button>
+                <div className="flex flex-wrap gap-1">
+                  {ROUTE_MODES.map((mode) => <button key={mode.value} type="button"
+                    className={`crystal-chip px-2 py-1 text-xs ${routeMode === mode.value ? "ring-1 ring-white" : ""}`}
+                    aria-pressed={routeMode === mode.value}
+                    onClick={() => { setRouteMode(mode.value); void loadRoute(routeOrigin, routeDestination, mode.value); }}
+                  >{mode.label}</button>)}
+                  <button type="submit" className="crystal-chip px-2 py-1 text-xs">Wyznacz</button>
+                </div>
+                {routeNotice && <p className="text-xs" role="status">{routeNotice}</p>}
+                {routeBusy && <p role="status">Wyznaczanie trasy…</p>}
+                {routeResult && <p className="font-semibold">{Math.max(1, Math.round(routeResult.durationSeconds / 60))} min ({(routeResult.distanceMeters / 1000).toLocaleString("pl-PL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km)</p>}
+                <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => { closeRoute(); setMapError(null); }}>Zamknij trasę</button>
+              </form>}
+              {!routeOpen && place && <div className="space-y-2 text-sm">
+                {point && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => {
+                  setPlace(null);
+                  setExpanded(true);
+                  setMapError(null);
+                }}>← Wróć do punktu</button>}
+                {place.photo && <div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={place.photo} alt={place.name} className="h-36 w-full rounded-xl object-cover" />
+                  {place.photoAuthors.length > 0 && <p className="text-xs">Zdjęcie: {place.photoAuthors.join(", ")}</p>}
+                </div>}
+                {place.ratingCount != null && <p>{place.ratingCount} ocen</p>}
+                {place.address && <p>{place.address}</p>}
+                {place.hours.length > 0 && <div className="text-xs"><h3 className="font-semibold">Godziny otwarcia</h3>{place.hours.map((line) => <p key={line}>{line}</p>)}</div>}
+                <div className="flex flex-wrap gap-2">
+                  {place.phone && <a className="crystal-chip px-2 py-1 text-xs" href={`tel:${place.phone.replace(/[^\d+]/g, "")}`}>{place.phone}</a>}
+                  {companyWebsite(place.website) && <a className="crystal-chip px-2 py-1 text-xs" href={companyWebsite(place.website) ?? undefined} target="_blank" rel="noopener noreferrer">Strona firmy</a>}
+                </div>
+                {place.attributions.length > 0 && <p className="text-xs">Dane: {place.attributions.join(", ")}</p>}
+                <p className="text-xs">Dane miejsc: Google Maps</p>
+              </div>}
+              {!routeOpen && point && !place && <div className="space-y-2 text-sm">
+                <p>{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</p>
+                {approximate && <p className="text-xs">Wybrano środek mapy, ponieważ dokładne współrzędne przytrzymania nie są dostępne.</p>}
+                {analysisBusy && <p role="status">Analizowanie…</p>}
+                {analysisFailed && !analysisBusy && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => void analyzePoint(point)}>Ponów analizę</button>}
+                {analysis && <div className="space-y-1">
+                  <p>Wysokość: {analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}</p>
+                  <p>Pogoda: {analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}</p>
+                  <p>Powietrze: {analysis.airQuality ? [analysis.airQuality.aqiDisplay, analysis.airQuality.category].filter(Boolean).join(" · ") || "brak danych" : "brak danych"}</p>
+                  <p>Słońce: {analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}</p>
+                </div>}
+                {nearbyPlaces && <section>
+                  <h3 className="font-semibold">Miejsca w promieniu 2 km</h3>
+                  {nearbyPlaces.length ? <ul className="mt-2 space-y-2">
+                    {nearbyPlaces.map((nearbyPlace) => <li key={nearbyPlace.id}>
+                      <button type="button" className="crystal-chip w-full px-3 py-2 text-left text-sm" onClick={() => {
+                        try {
+                          if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+                          mapRef.current.openPlace(nearbyPlace.id);
+                        } catch (error) {
+                          console.error("Nie udało się otworzyć miejsca:", error);
+                          setMapError("Nie udało się otworzyć miejsca.");
+                        }
+                      }}>
+                        {nearbyPlace.name} · {nearbyPlace.category || "Miejsce"}{nearbyPlace.rating != null && ` · ★ ${nearbyPlace.rating}`}
+                        {nearbyPlace.location && ` · ${distanceKm(point, nearbyPlace.location).toLocaleString("pl-PL", { maximumFractionDigits: 1 })} km w linii prostej`}
+                      </button>
+                    </li>)}
+                  </ul> : <p className="mt-1">Nie znaleziono miejsc w pobliżu.</p>}
+                  <p className="mt-2 text-xs">Dane miejsc: Google Maps</p>
+                </section>}
+              </div>}
+            </div>
+          </div>
+        </div>
         {mapError && <p role="alert" className="mt-3 text-sm">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
       </aside>}
       {minimized && !panelOpen && mapError && <div className="crystal-dialog fixed left-3 top-3 z-30 max-w-sm p-4 text-sm" role="alert">
