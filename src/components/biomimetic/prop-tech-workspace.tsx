@@ -490,6 +490,9 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                 <filter id="blown-glass-reflection-blur" x="-30%" y="-50%" width="160%" height="200%">
                   <feGaussianBlur stdDeviation="4" />
                 </filter>
+                <filter id="bubble-depth-blur" x="-100%" y="-100%" width="300%" height="300%">
+                  <feGaussianBlur stdDeviation="0.55" />
+                </filter>
                 <radialGradient id="blown-glass-reflection">
                   <stop offset="0" stopColor="#efffe0" stopOpacity="1" />
                   <stop offset="1" stopColor="#d9ffb8" stopOpacity="0" />
@@ -497,10 +500,20 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               </defs>
               <rect width="100%" height="100%" filter="url(#blown-glass-texture)" opacity="0.22" style={{ mixBlendMode: "screen" }} />
               <ellipse cx="288" cy="17" rx="54" ry="17" fill="url(#blown-glass-reflection)" filter="url(#blown-glass-reflection-blur)" opacity="0.26" />
-              <g opacity="0.35">
-                {[[23, 81, 0.7], [41, 96, 0.5], [63, 76, 0.9], [83, 91, 0.7], [104, 83, 1.1], [126, 102, 0.6], [149, 75, 0.8], [173, 94, 0.7], [194, 79, 1.1], [216, 98, 0.5], [238, 88, 0.9], [260, 76, 0.6], [282, 101, 1], [305, 84, 0.5], [322, 95, 0.8]].map(([x, y, radius]) => <g key={`${x}-${y}`}>
-                  <circle cx={x} cy={y} r={radius} fill="none" stroke="rgba(4,20,2,0.55)" strokeWidth="0.6" />
-                  <circle cx={x - radius * 0.3} cy={y - radius * 0.3} r="0.35" fill="rgba(220,255,190,0.45)" />
+              <g filter="url(#bubble-depth-blur)" opacity="0.45">
+                {[[19, 58, 0.6], [29, 86, 0.7], [53, 70, 0.5], [113, 90, 0.6], [201, 66, 0.7], [286, 87, 0.5], [313, 56, 0.6], [327, 91, 0.7]].map(([x, y, radius]) => <g key={`${x}-${y}`}>
+                  <circle cx={x} cy={y} r={radius} fill="rgba(3,18,2,0.45)" stroke="rgba(1,10,1,0.65)" strokeWidth="0.35" />
+                  <circle cx={x + radius * 0.3} cy={y - radius * 0.3} r="0.22" fill="rgba(225,255,190,0.78)" />
+                </g>)}
+              </g>
+              <g opacity="0.72">
+                {[[15, 73, 0.8], [36, 96, 1.1], [48, 61, 0.5], [68, 87, 1.3], [91, 68, 0.7], [151, 92, 0.8], [180, 62, 0.5], [234, 83, 1.2], [278, 69, 0.6], [301, 98, 1.1], [318, 76, 0.9]].map(([x, y, radius]) => <g key={`${x}-${y}`}>
+                  <circle cx={x} cy={y} r={radius} fill="rgba(3,18,2,0.45)" stroke="rgba(1,10,1,0.65)" strokeWidth="0.35" />
+                  <circle cx={x + radius * 0.3} cy={y - radius * 0.3} r="0.25" fill="rgba(225,255,190,0.78)" />
+                </g>)}
+                {[[26, 99, -18], [79, 57, 12], [268, 94, -18], [329, 64, 12]].map(([x, y, angle]) => <g key={`${x}-${y}`} transform={`translate(${x} ${y}) rotate(${angle})`}>
+                  <ellipse rx="1.6" ry="0.9" fill="rgba(3,18,2,0.45)" stroke="rgba(1,10,1,0.65)" strokeWidth="0.35" />
+                  <circle cx="0.55" cy="-0.35" r="0.25" fill="rgba(225,255,190,0.78)" />
                 </g>)}
               </g>
             </svg>
