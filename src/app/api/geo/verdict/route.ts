@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+export const dynamic = "force-dynamic";
+
 export type GeoVerdictScale = "MACRO" | "REGIONAL" | "LOCAL" | "MICRO";
 export type GeoVerdict = {
   scale: GeoVerdictScale;
@@ -159,7 +161,7 @@ async function generateRichText(
   reverse: ReversePlace,
   scale: GeoVerdictScale,
   name: string,
-  key: string,
+  apiKey: string,
   signal: AbortSignal,
 ): Promise<Pick<GeoVerdict, "entityName" | "richText">> {
   const facts = {
@@ -177,7 +179,7 @@ async function generateRichText(
     intelligence: body.intelligence ?? null,
   };
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -190,14 +192,15 @@ async function generateRichText(
     },
   );
   const responseText = await response.text();
+  const keyTail = apiKey ? apiKey.slice(-4) : "BRAK";
   let data: { error?: { message?: string }; candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null;
   try {
     data = JSON.parse(responseText);
   } catch (error) {
-    if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}): ${responseText || "Pusta odpowiedź API"}`);
+    if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}) [klucz ...${keyTail}]: ${responseText || "Pusta odpowiedź API"}`);
     throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}): ${data?.error?.message ?? responseText}`);
+  if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}) [klucz ...${keyTail}]: ${data?.error?.message ?? responseText}`);
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!raw) throw new Error(`Błąd Gemini (${response.status}): API nie zwróciło odczytu.`);
   let result: { entityName?: unknown; richText?: unknown } | null;
@@ -256,8 +259,8 @@ export async function POST(request: Request) {
   if (!validBody(body)) return NextResponse.json({ error: "Nieprawidłowe dane werdyktu." }, { status: 400 });
 
   const scale = scaleForRange(body.range);
-  const aiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
-  if (!aiKey) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
     return NextResponse.json({ scale, entityName: "", richText: "Brak klucza GEMINI_API_KEY na serwerze", source: "fallback" } satisfies GeoVerdict);
   }
   const mapsKey = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -272,7 +275,7 @@ export async function POST(request: Request) {
 
   const fallbackName = entityName(body, reverse, scale);
   try {
-    const generated = await generateRichText(body, reverse, scale, fallbackName, aiKey, request.signal);
+    const generated = await generateRichText(body, reverse, scale, fallbackName, apiKey, request.signal);
     return NextResponse.json({ scale, ...generated, source: "gemini" } satisfies GeoVerdict);
   } catch (error) {
     console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
