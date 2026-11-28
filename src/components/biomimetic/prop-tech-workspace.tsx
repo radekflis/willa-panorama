@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BiomimeticPropertyMap, type MapPlace, type MapPoint, type PropertyMapHandle } from "./biomimetic-property-map";
+import {
+  BiomimeticPropertyMap,
+  type MapPlace,
+  type MapPoint,
+  type MapScanTarget,
+  type PropertyMapHandle,
+} from "./biomimetic-property-map";
 import type { PropertyDetailData } from "./biomimetic-property-detail";
 import { predictSuffix } from "./crystal-prediction";
 import type { GeoIntelligence } from "@/app/api/geo/intelligence/route";
+import type { GeoVerdict } from "@/app/api/geo/verdict/route";
 
 export interface WorkspaceProperty extends PropertyDetailData {
   priceNumeric: number;
@@ -105,6 +112,8 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const bottleScrollRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<PropertyMapHandle>(null);
   const scanRequest = useRef(0);
+  const verdictRequest = useRef<AbortController | null>(null);
+  const verdictTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -119,20 +128,35 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [approximate, setApproximate] = useState(false);
   const [place, setPlace] = useState<MapPlace | null>(null);
   const [analysis, setAnalysis] = useState<GeoIntelligence | null>(null);
+  const [verdict, setVerdict] = useState<GeoVerdict | null>(null);
   const [scanBusy, setScanBusy] = useState(false);
+  const [verdictBusy, setVerdictBusy] = useState(false);
   const [activeAction, setActiveAction] = useState<RubyAction | null>(null);
 
   useEffect(() => () => {
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
+    if (verdictTimer.current) clearTimeout(verdictTimer.current);
+    verdictRequest.current?.abort();
   }, []);
 
-  async function scanPoint(selected: MapPoint, isApproximate: boolean, selectedPlace: MapPlace | null = null) {
+  function cancelVerdict() {
+    verdictRequest.current?.abort();
+    verdictRequest.current = null;
+    if (verdictTimer.current) clearTimeout(verdictTimer.current);
+    verdictTimer.current = null;
+  }
+
+  async function scanPoint(selected: MapScanTarget, isApproximate: boolean, selectedPlace: MapPlace | null = null) {
+    cancelVerdict();
     const request = ++scanRequest.current;
-    setPoint(selected);
+    const selectedPoint = { lat: selected.lat, lng: selected.lng };
+    setPoint(selectedPoint);
     setApproximate(isApproximate);
     setPlace(selectedPlace);
     setAnalysis(null);
+    setVerdict(null);
     setScanBusy(true);
+    setVerdictBusy(false);
     setMapError(null);
     setMessage(null);
 
@@ -141,28 +165,87 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         const response = await fetch("/api/geo/intelligence", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(selected),
+          body: JSON.stringify(selectedPoint),
         });
         if (!response.ok) throw new Error(`Analiza punktu: HTTP ${response.status}`);
         return await response.json() as GeoIntelligence;
       })(),
       selectedPlace
         ? Promise.resolve(selectedPlace)
-        : mapRef.current?.searchNearest(selected) ?? Promise.reject(new Error("Mapa 3D nie jest dostępna.")),
+        : mapRef.current?.searchNearest(selectedPoint) ?? Promise.reject(new Error("Mapa 3D nie jest dostępna.")),
     ]);
     if (request !== scanRequest.current) return;
 
-    if (intelligence.status === "fulfilled") setAnalysis(intelligence.value);
-    else {
+    const terrain = intelligence.status === "fulfilled" ? intelligence.value : null;
+    const nearestPlace = nearest.status === "fulfilled" ? nearest.value ?? selectedPlace : selectedPlace;
+    if (terrain) setAnalysis(terrain);
+    else if (intelligence.status === "rejected") {
       console.error("Nie udało się przeanalizować punktu:", intelligence.reason);
       setMapError("Nie udało się odczytać parametrów terenu.");
     }
-    if (nearest.status === "fulfilled" && !selectedPlace) setPlace(nearest.value);
+    if (nearestPlace && !selectedPlace) setPlace(nearestPlace);
     else if (nearest.status === "rejected") {
       console.error("Nie udało się wyszukać miejsca:", nearest.reason);
       setMapError("Nie udało się odczytać miejsca. Parametry terenu będą nadal dostępne.");
     }
     setScanBusy(false);
+
+    const controller = new AbortController();
+    verdictRequest.current = controller;
+    setVerdictBusy(true);
+    const weather = terrain?.weather
+      ? [terrain.weather.temperature != null ? `${terrain.weather.temperature}°C` : null, terrain.weather.conditions]
+        .filter(Boolean).join(", ") || undefined
+      : undefined;
+    const parsedAqi = terrain?.airQuality?.aqiDisplay != null ? Number(terrain.airQuality.aqiDisplay) : undefined;
+    try {
+      const response = await fetch("/api/geo/verdict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          ...selected,
+          nearestPlace: nearestPlace ? {
+            name: nearestPlace.name,
+            type: nearestPlace.category ?? undefined,
+            rating: nearestPlace.rating ?? undefined,
+            address: nearestPlace.address ?? undefined,
+          } : null,
+          intelligence: {
+            elevation: terrain?.elevation ?? undefined,
+            weather,
+            aqi: parsedAqi != null && Number.isFinite(parsedAqi) ? parsedAqi : undefined,
+            sunshineHours: terrain?.solar?.maxSunshineHoursPerYear ?? undefined,
+          },
+        }),
+      });
+      if (!response.ok) throw new Error(`Werdykt geograficzny: HTTP ${response.status}`);
+      const next = await response.json() as GeoVerdict;
+      if (request !== scanRequest.current || controller.signal.aborted) return;
+      setVerdict(next);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error("Nie udało się odczytać werdyktu:", error);
+      setMapError("Nie udało się wygenerować konkretnego werdyktu tego miejsca.");
+    } finally {
+      if (verdictRequest.current === controller) verdictRequest.current = null;
+      if (request === scanRequest.current) setVerdictBusy(false);
+    }
+  }
+
+  function queueLiveScan(target: MapScanTarget) {
+    scanRequest.current++;
+    cancelVerdict();
+    setPoint({ lat: target.lat, lng: target.lng });
+    setPlace(null);
+    setAnalysis(null);
+    setVerdict(null);
+    setScanBusy(true);
+    setVerdictBusy(false);
+    verdictTimer.current = setTimeout(() => {
+      verdictTimer.current = null;
+      void scanPoint(target, true);
+    }, 400);
   }
 
   function handleRubyLinkClick(action: RubyAction, payload: RubyPayload = {}) {
@@ -181,11 +264,25 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   }
 
   const lensPieces = useMemo<LensPiece[]>(() => {
-    if (!point && !place && !scanBusy) return message ? [{ text: message }] : [];
+    if (!point && !place && !scanBusy && !verdictBusy) return message ? [{ text: message }] : [];
     const pieces: LensPiece[] = [];
     const selectedPoint = point ?? place?.location ?? undefined;
-    if (scanBusy && !place) pieces.push({ text: "Skanowanie geoprzestrzenne…" });
-    if (place) {
+    if (scanBusy && !verdict) pieces.push({ text: "Skanowanie geoprzestrzenne…" });
+    if (verdict) {
+      pieces.push(
+        { text: verdict.title },
+        { text: `\n${verdict.verdict}` },
+        { text: "\n" },
+      );
+      for (const [index, link] of verdict.links.entries()) {
+        if (index > 0) pieces.push({ text: " " });
+        pieces.push({
+          text: link.label,
+          action: link.action,
+          payload: { point: selectedPoint, place: place ?? undefined },
+        });
+      }
+    } else if (!scanBusy && place) {
       pieces.push({ text: place.name, action: "place", payload: { place, point: selectedPoint } }, { text: "\n" });
       pieces.push({
         text: [place.category || "Miejsce", place.rating != null ? `★ ${place.rating}` : null].filter(Boolean).join(" · "),
@@ -195,8 +292,8 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     } else if (selectedPoint && !scanBusy) {
       pieces.push({ text: `Punkt ${selectedPoint.lat.toFixed(6)}, ${selectedPoint.lng.toFixed(6)}` });
     }
-    if (scanBusy && place) pieces.push({ text: "\nOdczyt parametrów…" });
-    if (analysis) {
+    if (verdictBusy && !scanBusy && !verdict) pieces.push({ text: "Odczyt intencji z tej skali…" });
+    if (analysis && !verdict) {
       pieces.push({ text: `\nWysokość: ${analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}` });
       pieces.push({
         text: `\nPogoda: ${analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}`,
@@ -208,21 +305,21 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         text: `\nSłońce: ${analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}`,
       });
     }
-    if (place?.hours.length) pieces.push({ text: `\nDziś i w tygodniu: ${place.hours.join(" · ")}` });
+    if (place?.hours.length && !verdict) pieces.push({ text: `\nDziś i w tygodniu: ${place.hours.join(" · ")}` });
     if (mapError) pieces.push({ text: `\n${mapError}` });
-    if (selectedPoint) {
+    if (selectedPoint && !verdict) {
       pieces.push({ text: "\n" });
       pieces.push({ text: "Trasa", action: "route", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
       pieces.push({ text: "Przelot 360°", action: "orbit", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
       pieces.push({ text: "Okolica", action: "area", payload: { point: selectedPoint, place: place ?? undefined } });
     }
-    const website = companyWebsite(place?.website ?? null);
+    const website = !verdict ? companyWebsite(place?.website ?? null) : null;
     if (website) pieces.push({ text: " ", }, { text: "Strona", action: "website", payload: { url: website, place: place ?? undefined } });
-    if (place?.phone) pieces.push({ text: " ", }, { text: "Zadzwoń", action: "call", payload: { phone: place.phone, place } });
-    if (approximate) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
+    if (place?.phone && !verdict) pieces.push({ text: " ", }, { text: "Zadzwoń", action: "call", payload: { phone: place.phone, place } });
+    if (approximate && !verdict) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
     if (message) pieces.push({ text: `\n${message}` });
     return pieces;
-  }, [analysis, approximate, mapError, message, place, point, scanBusy]);
+  }, [analysis, approximate, mapError, message, place, point, scanBusy, verdict, verdictBusy]);
   const { typed, complete } = useTypewriter(lensPieces);
 
   useEffect(() => {
@@ -309,19 +406,21 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
           if (error) setScanBusy(false);
         }}
         onPoint={(next, isApproximate) => { void scanPoint(next, isApproximate); }}
-        onLiveScan={(next) => { void scanPoint(next, true); }}
+        onLiveScan={queueLiveScan}
         onPlaceLoading={() => {
           scanRequest.current++;
+          cancelVerdict();
           setPoint(null);
           setPlace(null);
           setAnalysis(null);
+          setVerdict(null);
           setScanBusy(true);
+          setVerdictBusy(false);
           setMessage(null);
           setMapError(null);
         }}
-        onPlace={(next) => {
-          const selected = next.location ?? mapRef.current?.getCenter() ?? { lat: 0, lng: 0 };
-          void scanPoint(selected, false, next);
+        onPlace={(next, target) => {
+          void scanPoint(target, false, next);
         }}
       />
 

@@ -4,6 +4,10 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { setOptions } from "@googlemaps/js-api-loader";
 
 export type MapPoint = { lat: number; lng: number };
+export type MapScanTarget = MapPoint & {
+  range: number;
+  interaction: "tap" | "scan";
+};
 export type MapPlace = {
   name: string;
   address: string | null;
@@ -57,10 +61,10 @@ function errorDetail(error: unknown): string {
 
 type Props = {
   onMapError: (error: string | null) => void;
-  onPoint: (point: MapPoint, approximate: boolean) => void;
+  onPoint: (point: MapScanTarget, approximate: boolean) => void;
   onPlaceLoading: () => void;
-  onPlace: (place: MapPlace) => void;
-  onLiveScan: (point: MapPoint) => void;
+  onPlace: (place: MapPlace, target: MapScanTarget) => void;
+  onLiveScan: (point: MapScanTarget) => void;
 };
 
 export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(function BiomimeticPropertyMap(props, ref) {
@@ -136,7 +140,6 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         let search = 0;
         let scanSearch = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
-        let scanTimer: ReturnType<typeof setTimeout> | null = null;
         let pointer: { id: number; x: number; y: number } | null = null;
         let suppressClickUntil = 0;
         let suppressLiveScanUntil = 0;
@@ -163,9 +166,20 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
           };
         };
+        const cameraRange = () => {
+          const range = element.range;
+          return typeof range === "number" && Number.isFinite(range) && range > 0 ? range : 1000;
+        };
         const flyTo = (point: MapPoint) => {
+          const range = cameraRange();
+          const tilt = typeof element.tilt === "number" && Number.isFinite(element.tilt) ? element.tilt : 60;
+          const heading = typeof element.heading === "number" && Number.isFinite(element.heading) ? element.heading : 20;
           suppressLiveScanUntil = Date.now() + 800;
-          element.flyCameraTo({ endCamera: { center: point, tilt: 60, range: 700 }, durationMillis: 650 });
+          element.flyCameraTo({
+            endCamera: { center: { ...point, altitude: 0 }, range, tilt, heading },
+            durationMillis: 600,
+          });
+          return range;
         };
         const selectPoint = (point: MapPoint, approximate: boolean) => {
           selection++;
@@ -185,8 +199,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             marker.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 700, iterations: 3, direction: "alternate" });
           }
-          flyTo(point);
-          callbacks.current.onPoint(point, approximate);
+          const range = flyTo(point);
+          callbacks.current.onPoint({ ...point, range, interaction: "tap" }, approximate);
         };
         const selectCenter = () => {
           const center = element.center;
@@ -196,10 +210,14 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           }
           selectPoint({ lat: center.lat, lng: center.lng }, true);
         };
-        const openPlace = async (id: string) => {
+        const openPlace = async (id: string, tappedPoint: MapPoint | null = null) => {
           const request = ++selection;
           callbacks.current.onPlaceLoading();
           try {
+            if (tappedPoint) {
+              const range = flyTo(tappedPoint);
+              callbacks.current.onPoint({ ...tappedPoint, range, interaction: "tap" }, false);
+            }
             let place = nearbyPlaces.get(id);
             if (!place) {
               const { Place } = await google.maps.importLibrary("places");
@@ -208,8 +226,10 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             }
             if (cancelled || request !== selection) return;
             const location = place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null;
-            if (location) flyTo(location);
-            callbacks.current.onPlace(placeData(place));
+            const target = tappedPoint ?? location;
+            if (!target) throw new Error("Miejsce nie ma współrzędnych.");
+            const range = flyTo(target);
+            callbacks.current.onPlace(placeData(place), { ...target, range, interaction: "tap" });
           } catch (error) {
             console.error("Nie udało się pobrać szczegółów miejsca:", error);
             if (!cancelled && request === selection) callbacks.current.onMapError("Nie udało się pobrać szczegółów miejsca. Sprawdź dostęp do Places API (New).");
@@ -288,13 +308,16 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           return placeData(nearest);
         };
         const scheduleLiveScan = () => {
-          if (scanTimer) clearTimeout(scanTimer);
-          scanTimer = setTimeout(() => {
-            scanTimer = null;
-            if (Date.now() < suppressLiveScanUntil) return;
-            const center = element.center;
-            if (center) callbacks.current.onLiveScan({ lat: center.lat, lng: center.lng });
-          }, 350);
+          if (Date.now() < suppressLiveScanUntil) return;
+          const center = element.center;
+          if (center) {
+            callbacks.current.onLiveScan({
+              lat: center.lat,
+              lng: center.lng,
+              range: cameraRange(),
+              interaction: "scan",
+            });
+          }
         };
         controls.current = {
           searchNearby,
@@ -336,12 +359,19 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             event.preventDefault();
             event.stopPropagation();
             if (Date.now() < suppressClickUntil) return;
-            if (poiEvent.placeId) void openPlace(poiEvent.placeId);
+            const tappedPoint = event.position
+              ? { lat: event.position.lat, lng: event.position.lng }
+              : null;
+            if (poiEvent.placeId) void openPlace(poiEvent.placeId, tappedPoint);
             else if (poiEvent.fetchPlace) {
               const request = ++selection;
               callbacks.current.onPlaceLoading();
+              if (tappedPoint) {
+                const range = flyTo(tappedPoint);
+                callbacks.current.onPoint({ ...tappedPoint, range, interaction: "tap" }, false);
+              }
               void poiEvent.fetchPlace().then((place) => {
-                if (!cancelled && request === selection) void openPlace(place.id);
+                if (!cancelled && request === selection) void openPlace(place.id, tappedPoint);
               }).catch((error: unknown) => {
                 console.error("Nie udało się rozpoznać miejsca:", error);
                 if (!cancelled && request === selection) callbacks.current.onMapError("Nie udało się rozpoznać miejsca.");
@@ -395,7 +425,6 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         element.addEventListener("contextmenu", onContextMenu, true);
         cleanup = () => {
           cancelPress();
-          if (scanTimer) clearTimeout(scanTimer);
           scanSearch++;
           routeGeneration++;
           routeLine?.remove();
