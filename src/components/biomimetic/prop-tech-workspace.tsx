@@ -459,28 +459,28 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className="pointer-events-none absolute bottom-full left-0 mb-1.5 grid max-h-[25dvh] w-full grid-cols-3 items-end gap-1.5 overflow-y-auto pt-2">
-            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion pointer-events-auto flex min-h-8 min-w-0 flex-wrap items-center justify-center px-1 py-1 font-mono text-[10px] tracking-[0.06em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
-              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key -my-1 -translate-y-1 px-1.5 py-1.5 text-[11px] font-semibold">SPRZED</span>aję</>
-                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key -my-1 -translate-y-1 px-1.5 py-1.5 text-[11px] font-semibold">KUP</span>uję</>
-                : suggestion === "Sprawdź okolicę" ? <><span className="mr-1">Sprawdź</span><span className="ai-suggestion-key -my-1 -translate-y-1 px-1.5 py-1.5 text-[11px] font-semibold">OKOLICĘ</span></>
-                : suggestion}
+          <div className={`pointer-events-none absolute bottom-full left-0 mb-1.5 flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
+            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap border-0 font-mono text-[11px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(max-width:360px)]:text-[10px]" onClick={() => chooseSuggestion(suggestion)}>
+              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">SPRZED</span><span className="ai-suggestion-base px-1.5 py-[3px]">aję</span></>
+                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">KUP</span><span className="ai-suggestion-base px-1.5 py-[3px]">uję</span></>
+                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">OKOLICĘ</span></>
+                : <span className="ai-suggestion-base px-1.5 py-[3px]">{suggestion}</span>}
             </button>)}
-            {ghost && <button type="button" className="ai-suggestion pointer-events-auto min-w-0 px-1 py-1 font-mono text-[10px] tracking-[0.06em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
+            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] font-mono text-[11px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="crystal-dialog ai-monolith pointer-events-auto relative flex min-h-[90px] max-h-[60dvh] flex-col gap-1 rounded-[10px] p-1.5 font-mono tracking-[0.06em]">
+          <div className="crystal-dialog ai-monolith pointer-events-auto relative flex min-h-[90px] max-h-[60dvh] flex-col gap-1 overflow-hidden rounded-[8px] border-0 p-0 font-mono tracking-[0.05em]">
             <button type="button" onClick={() => {
               setScrollLeft(0);
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
-            }} aria-label="Minimalizuj okno AI" className="absolute right-1.5 top-1.5 z-10 px-1 py-0.5 text-sm leading-none text-white focus-visible:outline-2 focus-visible:outline-white">−</button>
-            {((mapError && !panelOpen) || message) && <div className="min-h-0 overflow-y-auto pr-8 text-sm">
+            }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-10 px-2 py-1.5 text-sm leading-none text-white focus-visible:outline-2 focus-visible:outline-white">−</button>
+            {((mapError && !panelOpen) || message) && <div className="min-h-0 overflow-y-auto px-2 py-1.5 pr-8 text-sm">
               {mapError && !panelOpen && <p role="alert" className="mb-3">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
               {message && <p role="status" className="mb-3">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
             </div>}
-            <form onSubmit={submitQuery} className="flex min-h-[70px] flex-col justify-between gap-1">
+            <form onSubmit={submitQuery} className="flex min-h-[90px] flex-col justify-between gap-1">
               <div className="relative min-w-0 flex-1 overflow-hidden">
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre px-1 py-1 pr-6 text-xs">
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre px-2 py-1.5 pr-8 text-xs">
                   <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query}</span><span className="text-white">{ghost}</span></div>
                 </div>
                 <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); }} onSelect={(event) => setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
@@ -488,9 +488,9 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                     event.preventDefault();
                     setText(`${query}${ghost} `);
                   }
-                }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent px-1 py-1 pr-6 text-xs text-white outline-none" />
+                }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent px-2 py-1.5 pr-8 text-xs text-white outline-none" />
               </div>
-              <button type="submit" disabled={busy || !query.trim()} className="self-end px-1 py-0.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
+              <button type="submit" disabled={busy || !query.trim()} className="self-end px-2 py-1.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
             </form>
           </div>
         </div>
