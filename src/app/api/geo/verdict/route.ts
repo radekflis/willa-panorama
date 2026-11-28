@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { setTimeout as delay } from "node:timers/promises";
 
 export const dynamic = "force-dynamic";
 
@@ -178,8 +179,8 @@ async function generateRichText(
     nearestPlace: body.nearestPlace ?? null,
     intelligence: body.intelligence ?? null,
   };
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+  const requestGemini = (model: string) => fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -191,6 +192,16 @@ async function generateRichText(
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     },
   );
+  let response = await requestGemini("gemini-3.8-flash");
+  if (response.status === 503 || response.status === 429) {
+    await response.body?.cancel();
+    await delay(800, undefined, { signal });
+    response = await requestGemini("gemini-3.8-flash");
+    if (response.status === 503) {
+      await response.body?.cancel();
+      response = await requestGemini("gemini-2.5-flash-lite");
+    }
+  }
   const responseText = await response.text();
   const keyTail = apiKey ? apiKey.slice(-4) : "BRAK";
   let data: { error?: { message?: string }; candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null;
