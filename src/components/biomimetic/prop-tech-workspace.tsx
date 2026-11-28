@@ -18,17 +18,11 @@ export interface WorkspaceProperty extends PropertyDetailData {
 const TYPES = ["dom", "mieszkanie", "działkę", "apartament"];
 const LOCATIONS = ["w województwie pomorskim", "w dolnośląskim", "w mazowieckim", "nad jeziorem", "w górach"];
 const LENS_BUBBLES = [
-  [8, 31, 0.5], [19, 46, 1.2], [12, 69, 0.8], [34, 82, 2.1], [22, 98, 1.4], [46, 104, 0.7],
-  [55, 64, 0.9], [64, 91, 1.6], [79, 103, 0.5], [91, 87, 1.1], [108, 99, 1.8], [125, 92, 0.7],
-  [138, 104, 1.2], [151, 84, 0.5], [166, 98, 2], [180, 65, 1], [191, 102, 1.3], [206, 89, 0.8],
-  [220, 101, 1.7], [234, 79, 0.6], [248, 97, 1.1], [262, 104, 0.5], [278, 89, 1.9], [289, 101, 0.8],
-  [303, 83, 1.5], [317, 97, 0.7], [329, 103, 1.1], [337, 72, 0.5], [326, 49, 1.4], [313, 58, 0.9],
-  [340, 32, 0.7], [334, 18, 1.6], [297, 31, 0.5], [269, 57, 0.8], [246, 41, 1.2], [220, 56, 0.5],
-  [201, 35, 0.7], [174, 45, 1.4], [143, 59, 0.6], [117, 38, 0.9], [86, 50, 1.2], [60, 29, 0.5],
-] as const;
-const LENS_ELLIPSES = [
-  [13, 88, -15], [45, 73, 12], [104, 76, -15], [158, 102, 12],
-  [212, 67, -15], [256, 86, 12], [307, 43, -15], [331, 86, 12],
+  [12, 31, 0.5], [18, 72, 0.9], [31, 95, 1.1], [47, 61, 0.6], [63, 87, 1.4],
+  [81, 102, 0.7], [94, 69, 0.5], [109, 91, 1], [126, 100, 0.6], [143, 82, 0.8],
+  [158, 96, 1.2], [177, 63, 0.5], [194, 102, 0.9], [210, 85, 0.6], [226, 98, 1.3],
+  [241, 72, 0.5], [258, 94, 0.8], [276, 104, 0.6], [291, 81, 1.1], [307, 96, 0.7],
+  [322, 65, 1], [331, 91, 0.5], [337, 43, 0.8],
 ] as const;
 const ROUTE_MODES: Array<{ value: RouteMode; label: string }> = [
   { value: "DRIVE", label: "Auto" },
@@ -482,25 +476,19 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className={`pointer-events-none absolute bottom-full left-0 mb-[2px] flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
-            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
-              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key px-1.5 py-[4px] font-semibold">SPRZED</span><span className="ai-suggestion-base px-1.5 py-[3px]">aję</span></>
-                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key px-1.5 py-[4px] font-semibold">KUP</span><span className="ai-suggestion-base px-1.5 py-[3px]">uję</span></>
-                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key px-1.5 py-[4px] font-semibold">OKOLICĘ</span></>
-                : <span className="ai-suggestion-base px-1.5 py-[3px]">{suggestion}</span>}
+          <div className={`pointer-events-none absolute bottom-full left-0 mb-[3px] flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
+            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap rounded-[4px] border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
+              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">SPRZED</span><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">aję</span></>
+                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">KUP</span><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">uję</span></>
+                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">OKOLICĘ</span></>
+                : <span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">{suggestion}</span>}
             </button>)}
-            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
+            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap rounded-[4px] border-0 px-1.5 py-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="[perspective:520px]">
-            <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden text-[12px] leading-[1.45] font-medium text-[#ffffff]">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[6px] text-[12px] leading-[1.45] font-medium text-[#ffffff]">
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
-                <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.55)" stroke="rgba(1, 10, 1, 0.9)" strokeWidth="0.35" />
-                <circle cx={x + radius * 0.3} cy={y - radius * 0.3} r="0.2" fill="rgba(225, 255, 190, 0.95)" />
-              </g>)}
-              {LENS_ELLIPSES.map(([x, y, rotation]) => <g key={`${x}-${y}`}>
-                <ellipse cx={x} cy={y} rx="2.2" ry="1.0" transform={`rotate(${rotation} ${x} ${y})`} fill="rgba(3, 18, 2, 0.55)" stroke="rgba(1, 10, 1, 0.9)" strokeWidth="0.4" />
-                <circle cx={x - 0.4} cy={y - 0.35} r="0.22" fill="rgba(225, 255, 190, 0.95)" />
+                <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.12)" stroke="rgba(2, 24, 2, 0.72)" strokeWidth="0.35" />
               </g>)}
             </svg>
             <button type="button" onClick={() => {
@@ -508,8 +496,8 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
             }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white">−</button>
-            <div ref={bottleScrollRef} className="bottle-scroll-surface relative z-10 flex h-full w-full flex-col items-start justify-start overflow-y-auto overscroll-contain px-[8px] pt-[4px] pb-[4px]">
-              <div className="bottle-curved-text w-full shrink-0">
+            <div ref={bottleScrollRef} className="bottle-scroll-surface relative z-10 flex h-full w-full flex-col items-start justify-start overflow-y-auto overscroll-contain px-[8px] pt-[5px]">
+              <div className="w-full shrink-0 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
                 <form id="bottle-ai-form" className="w-full" onSubmit={submitQuery}>
                   <div className="relative min-w-0 overflow-hidden">
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-0">
@@ -528,7 +516,6 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               </div>
             </div>
             <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
-            </div>
           </div>
         </div>
       )}
