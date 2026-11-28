@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BiomimeticPropertyMap, type MapPlace, type MapPoint, type NearbyPlace, type PropertyMapHandle } from "./biomimetic-property-map";
 import type { PropertyDetailData } from "./biomimetic-property-detail";
 import { predictSuffix } from "./crystal-prediction";
@@ -64,6 +64,7 @@ function distanceKm(origin: MapPoint, destination: MapPoint): number {
 export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const restoreRef = useRef<HTMLButtonElement>(null);
+  const bottleScrollRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<PropertyMapHandle>(null);
   const analysisRequest = useRef(0);
   const routeRequest = useRef(0);
@@ -91,6 +92,15 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeMode, setRouteMode] = useState<RouteMode>("DRIVE");
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!message || !bottleScrollRef.current) return;
+    const surface = bottleScrollRef.current;
+    surface.scrollTo({
+      top: surface.scrollHeight,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }, [message]);
 
   function clearRoute() {
     routeRequest.current++;
@@ -468,30 +478,30 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
             </button>)}
             {ghost && <button type="button" className="ai-suggestion ai-suggestion-base pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] font-mono text-[11px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="crystal-dialog ai-monolith pointer-events-auto relative flex min-h-[90px] max-h-[60dvh] flex-col gap-1 overflow-hidden rounded-[8px] border-0 p-0 font-mono tracking-[0.05em]">
+          <div className="bottle-crystal-lens pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[14px] font-mono tracking-[0.05em]">
             <button type="button" onClick={() => {
               setScrollLeft(0);
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
-            }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-10 px-2 py-1.5 text-sm leading-none text-white focus-visible:outline-2 focus-visible:outline-white">−</button>
-            {((mapError && !panelOpen) || message) && <div className="min-h-0 overflow-y-auto px-2 py-1.5 pr-8 text-sm">
-              {mapError && !panelOpen && <p role="alert" className="mb-3">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
-              {message && <p role="status" className="mb-3">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
-            </div>}
-            <form onSubmit={submitQuery} className="flex min-h-[90px] flex-col justify-between gap-1">
-              <div className="relative min-w-0 flex-1 overflow-hidden">
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre px-2 py-1.5 pr-8 text-xs">
-                  <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query}</span><span className="text-white">{ghost}</span></div>
+            }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 text-sm leading-none text-white focus-visible:outline-2 focus-visible:outline-white">−</button>
+            <div ref={bottleScrollRef} className="bottle-scroll-surface relative z-10 h-full overflow-y-auto overscroll-contain px-2 py-7 pr-9">
+              <form id="bottle-ai-form" onSubmit={submitQuery}>
+                <div className="relative min-w-0 overflow-hidden">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-1.5 text-xs">
+                    <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query}</span><span className="text-white">{ghost}</span></div>
+                  </div>
+                  <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); }} onSelect={(event) => setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
+                    if (ghost && (event.key === "Tab" || event.key === "ArrowRight")) {
+                      event.preventDefault();
+                      setText(`${query}${ghost} `);
+                    }
+                  }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-1.5 text-xs text-white outline-none" />
                 </div>
-                <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); }} onSelect={(event) => setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
-                  if (ghost && (event.key === "Tab" || event.key === "ArrowRight")) {
-                    event.preventDefault();
-                    setText(`${query}${ghost} `);
-                  }
-                }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent px-2 py-1.5 pr-8 text-xs text-white outline-none" />
-              </div>
-              <button type="submit" disabled={busy || !query.trim()} className="self-end px-2 py-1.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
-            </form>
+              </form>
+              {mapError && !panelOpen && <p role="alert" className="mt-2 text-sm">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
+              {message && <p role="status" className="mt-2 text-sm">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
+            </div>
+            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
           </div>
         </div>
       )}
