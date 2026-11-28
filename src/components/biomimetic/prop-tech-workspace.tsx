@@ -135,6 +135,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const scanRequest = useRef(0);
   const verdictRequest = useRef<AbortController | null>(null);
   const verdictTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const intentTrailRef = useRef<string[]>([]);
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -154,6 +155,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [scanBusy, setScanBusy] = useState(false);
   const [verdictBusy, setVerdictBusy] = useState(false);
   const [activeAction, setActiveAction] = useState<RubyAction | null>(null);
+  const [intentTrail, setIntentTrail] = useState<string[]>([]);
 
   useEffect(() => () => {
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
@@ -228,6 +230,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         signal: controller.signal,
         body: JSON.stringify({
           ...selected,
+          intentTrail: intentTrailRef.current,
           nearestPlace: nearestPlace ? {
             name: nearestPlace.name,
             type: nearestPlace.category ?? undefined,
@@ -272,8 +275,14 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     }, 400);
   }
 
-  async function handleRubyLinkClick(action: RubyAction, payload: RubyPayload = {}) {
+  async function handleRubyLinkClick(label: string, action: RubyAction, payload: RubyPayload = {}) {
+    const nextTrail = [...intentTrailRef.current, label].slice(-5);
+    intentTrailRef.current = nextTrail;
+    setIntentTrail(nextTrail);
     setActiveAction(action);
+    if (action !== "fly" && action !== "ask" && selectedTarget) {
+      void scanPoint(selectedTarget, approximate, place);
+    }
     if (action === "fly" && payload.parameter) {
       try {
         if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -305,6 +314,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
           signal: controller.signal,
           body: JSON.stringify({
             ...selectedTarget,
+            intentTrail: nextTrail,
             customQuestion: payload.parameter,
             nearestPlace: place ? {
               name: place.name,
@@ -396,7 +406,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       if (place.ratingCount != null) pieces.push({ text: ` · ${place.ratingCount} ocen` });
       if (place.address) pieces.push({ text: `\n${place.address}` });
     } else if (selectedPoint && !scanBusy) {
-      pieces.push({ text: `Punkt ${selectedPoint.lat.toFixed(6)}, ${selectedPoint.lng.toFixed(6)}` });
+      pieces.push({ text: "Wybrane miejsce" });
     }
     if (verdictBusy && !scanBusy && !verdict) pieces.push({ text: "Odczyt intencji z tej skali…" });
     if (analysis && !verdict) {
@@ -496,7 +506,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         key={index}
         type="button"
         className="ruby-bottle-link inline-flex items-center px-2 py-[1px] mx-0.5 rounded-[999px] align-baseline cursor-pointer transition-transform active:scale-95 text-[11px] font-medium text-[#ffffff] leading-tight"
-        onClick={() => handleRubyLinkClick(piece.action!, piece.payload)}
+        onClick={() => handleRubyLinkClick(piece.text, piece.action!, piece.payload)}
       >
         {visible}
       </button>
@@ -553,6 +563,14 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
             }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white">−</button>
+            {intentTrail.length > 0 && (
+              <button type="button" onClick={() => {
+                intentTrailRef.current = [];
+                setIntentTrail([]);
+              }} className="absolute right-6 top-0 z-20 px-1 py-1.5 text-[10px] opacity-70 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-white">
+                Reset śladu
+              </button>
+            )}
             <div className="bottle-scroll-curvature-mask relative z-10 h-full w-full">
               <div ref={bottleScrollRef} className="bottle-scroll-surface h-full w-full overflow-y-auto overscroll-contain whitespace-pre-wrap px-[8px] pb-[25px] pt-[5px] pr-6">
                 {typedPieces}

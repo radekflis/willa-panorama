@@ -12,7 +12,8 @@ type VerdictBody = {
   lat: number;
   lng: number;
   range: number;
-  interaction: "tap" | "scan";
+  surgeScore: "SURGE" | "SCAN";
+  intentTrail: string[];
   customQuestion?: string;
   nearestPlace?: {
     name: string;
@@ -61,11 +62,12 @@ const LEVEL_TYPES: GeographicLevel["type"][] = [
 
 const SYSTEM_PROMPT = [
   "Jesteś silnikiem Super-Sumy Asertywnej. Zwróć wyłącznie poprawny JSON: {\"entityName\":\"...\",\"richText\":\"...\"}.",
-  "Rozpoznaj DOKŁADNY obiekt, na który patrzy użytkownik w skali range: bardzo duże oddalenie oznacza wyspę, kraj lub makroregion; średnie miasto, jezioro, pasmo górskie lub gminę; poniżej 1500 m dzielnicę, ulicę lub konkretny obiekt.",
-  "Napisz po polsku bogaty, konkretny, mięsisty odczyt: 5–8 zwięzłych, bardzo treściwych zdań, około 600–900 znaków. Podaj najważniejsze fakty, charakter, geografię, mikroklimat, kluczowe punkty, walory życiowe/inwestycyjne i komunikację. Bez wahań, lania wody i wspólnych ogólników.",
-  "Wpleć bezpośrednio w zdania dokładnie 6–10 tokenów [[Etykieta|akcja|parametr]]. Dozwolone akcje: fly dla konkretnego miejsca, ask dla pogłębienia tematu, orbit wyłącznie z parametrem current i route wyłącznie z parametrem current.",
-  "Parametry fly muszą być realnymi, jednoznacznymi nazwami geograficznymi z przekazanych danych lub wiedzy o dokładnie rozpoznanym obiekcie. Parametry ask mają być kompletnymi pytaniami po polsku o ten sam obiekt. Dodaj orbit i route dokładnie jako [[Przelot 360°|orbit|current]] i [[Wyznacz trasę|route|current]].",
-  "Opieraj odczyt na wszystkich przekazanych sygnałach: lat/lng, range w metrach, poziomach geokodowania, nearestPlace i intelligence. Nie zmieniaj skali i nie pisz „brak danych”. Jeżeli przekazano customQuestion, odpowiedz na nie pogłębionym odczytem, nadal z 6–10 tokenami.",
+  "Rozpoznaj konkretny obiekt geograficzny pod lat i lng adekwatny do wysokości kamery range: kraj, wyspę, morze, pasmo górskie, miasto, jezioro lub dzielnicę.",
+  "Zacznij od najbardziej gwałtownej, kontrastowej lub wyjątkowej cechy geografii, ekologii, pogody albo natury tego miejsca, na przykład zderzenia mas powietrza, uskoku, mikroklimatu, rzadkiego ekosystemu lub nasłonecznienia. Unikaj ogólników i nie wymyślaj faktów.",
+  "Dla surgeScore SURGE podaj gęsty, chirurgiczny konkret o jednym miejscu; dla SCAN przedstaw szeroką, żywą syntezę całego obszaru, wyspy lub regionu.",
+  "Jeśli intentTrail nie jest pusty, wyraźnie sprofiluj odczyt i dobór nowych linków pod zapisane zainteresowania. Jeśli przekazano customQuestion, odpowiedz na nie.",
+  "Napisz po polsku 5–7 treściwych zdań i wpleć w nie 6–8 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]] albo [[Etykieta|ask|Konkretne pytanie o ekologię, pogodę lub geografię tego miejsca]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
+  "Uwzględnij poziomy geokodowania, nearestPlace i intelligence, jeżeli są dostępne. Nigdy nie pokazuj współrzędnych GPS ani technicznych opisów punktu, skali lub kamery, ani zdań w rodzaju „Punkt otacza obszar Wybrany makroregion”.",
 ].join(" ");
 
 function scaleForRange(range: number): GeoVerdictScale {
@@ -145,34 +147,11 @@ function entityName(body: VerdictBody, reverse: ReversePlace, scale: GeoVerdictS
 }
 
 function countTokens(value: string): number {
-  return [...value.matchAll(/\[\[([^\]|]+)\|(fly|ask|orbit|route)\|([^\]]+)\]\]/gu)].length;
+  return [...value.matchAll(/\[\[([^\]|]+)\|(fly|ask)\|([^\]]+)\]\]/gu)].length;
 }
 
 function countSentences(value: string): number {
   return value.replace(/\[\[[^\]]+\]\]/gu, "link").split(/[.!?]+/u).filter((part) => part.trim()).length;
-}
-
-function fallbackRichText(body: VerdictBody, reverse: ReversePlace, scale: GeoVerdictScale, name: string): string {
-  const region = levelName(reverse, "administrative_area_level_1");
-  const locality = levelName(reverse, "locality") ?? levelName(reverse, "sublocality");
-  const country = levelName(reverse, "country");
-  const address = body.nearestPlace?.address ?? reverse.address;
-  const elevation = body.intelligence?.elevation;
-  const weather = body.intelligence?.weather;
-  const aqi = body.intelligence?.aqi;
-  const sunshine = body.intelligence?.sunshineHours;
-  const place = body.nearestPlace;
-  const facts = [
-    `${name} jest celem tego odczytu na skali ${scale.toLowerCase()} przy wysokości ${Math.round(body.range).toLocaleString("pl-PL")} m.`,
-    region ? `${name} leży w regionie ${region}${country ? `, w kraju ${country}` : ""}.` : `${name} wyznacza centrum współrzędnych ${body.lat.toFixed(5)}, ${body.lng.toFixed(5)}.`,
-    address ? `Adres geograficzny odczytu to ${address}.` : `Najdokładniejsza lokalizacja to ${body.lat.toFixed(5)}, ${body.lng.toFixed(5)}.`,
-    place ? `Najbliższy obiekt to ${place.name}${place.type ? `, kategoria ${place.type}` : ""}${place.rating != null ? `, ocena ${place.rating}` : ""}.` : `Punkt otacza obszar ${locality ?? name}, rozpoznany w skali aktualnej kamery.`,
-    `[[Geografia i dojazd|ask|Opisz konkretne położenie, geografię i komunikację dla: ${name}]] Kluczowe walory zależą od położenia względem centrum i głównych kierunków dojazdu.`,
-    `${elevation != null ? `Wysokość terenu wynosi ${Math.round(elevation)} m n.p.m.` : `Miejsce pozostaje w tej samej strefie wysokościowej co najbliższy teren.`} ${weather ? `Aktualna pogoda: ${weather}.` : ""}`,
-    `${aqi != null ? `Jakość powietrza ma AQI ${aqi}.` : ""} ${sunshine != null ? `Potencjał słoneczny: ${Math.round(sunshine)} godz./rok.` : ""} [[Klimat i słońce|ask|Opisz szczegółowo klimat, temperatury i nasłonecznienie dla: ${name}]]`,
-    `[[Ceny nieruchomości|ask|Podaj konkretne widełki cen nieruchomości i potencjał inwestycyjny dla: ${name}]] [[${locality ?? name}|fly|${locality ?? name}]] [[Okolica celu|ask|Wskaż kluczowe punkty, codzienne usługi i walory życiowe w okolicy: ${name}]] [[Przelot 360°|orbit|current]] [[Wyznacz trasę|route|current]]`,
-  ];
-  return facts.filter((item) => item.trim()).join(" ");
 }
 
 async function generateRichText(
@@ -188,7 +167,8 @@ async function generateRichText(
     lng: body.lng,
     range: body.range,
     scale,
-    interaction: body.interaction,
+    surgeScore: body.surgeScore,
+    intentTrail: body.intentTrail,
     customQuestion: body.customQuestion ?? null,
     suggestedEntityName: name,
     geographicLevels: reverse.geographicLevels,
@@ -209,17 +189,31 @@ async function generateRichText(
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
     },
   );
-  if (!response.ok) throw new Error(`Gemini: ${response.status}`);
-  const data: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } = await response.json();
-  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!raw) throw new Error("Gemini nie zwróciło odczytu.");
-  const result: { entityName?: unknown; richText?: unknown } = JSON.parse(raw);
-  if (typeof result.entityName !== "string" || !result.entityName.trim() ||
+  const responseText = await response.text();
+  let data: { error?: { message?: string }; candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null;
+  try {
+    data = JSON.parse(responseText);
+  } catch (error) {
+    if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}): ${responseText || "Pusta odpowiedź API"}`);
+    throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}): ${data?.error?.message ?? responseText}`);
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!raw) throw new Error(`Błąd Gemini (${response.status}): API nie zwróciło odczytu.`);
+  let result: { entityName?: unknown; richText?: unknown } | null;
+  try {
+    result = JSON.parse(raw);
+  } catch (error) {
+    throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!result || typeof result.entityName !== "string" || !result.entityName.trim() ||
       typeof result.richText !== "string" || !result.richText.trim() ||
-      result.entityName.length > 160 || result.richText.length > 1800 ||
-      countSentences(result.richText) < 5 || countSentences(result.richText) > 8 ||
-      countTokens(result.richText) < 6 || countTokens(result.richText) > 10) {
-    throw new Error("Nieprawidłowy odczyt Super-Sumy Asertywnej.");
+      result.entityName.length > 160 || result.richText.length > 3000 ||
+      countSentences(result.richText) < 5 || countSentences(result.richText) > 7 ||
+      countTokens(result.richText) < 6 || countTokens(result.richText) > 8 ||
+      (result.richText.match(/\[\[/gu)?.length ?? 0) !== countTokens(result.richText) ||
+      /(?:-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}|współrzędn|punkt otacza obszar)/iu.test(`${result.entityName} ${result.richText}`)) {
+    throw new Error(`Błąd Gemini (${response.status}): nieprawidłowy odczyt Super-Sumy Asertywnej.`);
   }
   return { entityName: result.entityName.trim(), richText: result.richText.trim() };
 }
@@ -231,7 +225,9 @@ function validBody(value: unknown): value is VerdictBody {
   return typeof body.lat === "number" && Number.isFinite(body.lat) && body.lat >= -90 && body.lat <= 90 &&
     typeof body.lng === "number" && Number.isFinite(body.lng) && body.lng >= -180 && body.lng <= 180 &&
     typeof body.range === "number" && Number.isFinite(body.range) && body.range > 0 &&
-    (body.interaction === "tap" || body.interaction === "scan") &&
+    (body.surgeScore === "SURGE" || body.surgeScore === "SCAN") &&
+    Array.isArray(body.intentTrail) && body.intentTrail.length <= 5 &&
+    body.intentTrail.every((label) => typeof label === "string" && label.trim().length > 0) &&
     (body.customQuestion === undefined || (typeof body.customQuestion === "string" && body.customQuestion.trim().length > 0 && body.customQuestion.length <= 2000)) &&
     (body.nearestPlace == null || (
       typeof body.nearestPlace === "object" &&
@@ -260,6 +256,10 @@ export async function POST(request: Request) {
   if (!validBody(body)) return NextResponse.json({ error: "Nieprawidłowe dane werdyktu." }, { status: 400 });
 
   const scale = scaleForRange(body.range);
+  const aiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+  if (!aiKey) {
+    return NextResponse.json({ scale, entityName: "", richText: "Brak klucza GEMINI_API_KEY na serwerze", source: "fallback" } satisfies GeoVerdict);
+  }
   const mapsKey = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   let reverse: ReversePlace = { address: null, geographicLevels: [] };
   if (mapsKey) {
@@ -271,20 +271,12 @@ export async function POST(request: Request) {
   }
 
   const fallbackName = entityName(body, reverse, scale);
-  const fallback: GeoVerdict = {
-    scale,
-    entityName: fallbackName,
-    richText: fallbackRichText(body, reverse, scale, fallbackName),
-    source: "fallback",
-  };
-  const aiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!aiKey) return NextResponse.json(fallback);
-
   try {
     const generated = await generateRichText(body, reverse, scale, fallbackName, aiKey, request.signal);
     return NextResponse.json({ scale, ...generated, source: "gemini" } satisfies GeoVerdict);
   } catch (error) {
-    console.error("Super-Suma Asertywna użyła odczytu awaryjnego:", error);
-    return NextResponse.json(fallback);
+    console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json({ scale, entityName: "", richText: message, source: "fallback" } satisfies GeoVerdict);
   }
 }

@@ -6,7 +6,7 @@ import { setOptions } from "@googlemaps/js-api-loader";
 export type MapPoint = { lat: number; lng: number };
 export type MapScanTarget = MapPoint & {
   range: number;
-  interaction: "tap" | "scan";
+  surgeScore: "SURGE" | "SCAN";
 };
 export type MapPlace = {
   name: string;
@@ -148,6 +148,9 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         let pointer: { id: number; x: number; y: number } | null = null;
         let suppressClickUntil = 0;
         let suppressLiveScanUntil = 0;
+        let prevRange = 1000;
+        let prevTime = performance.now();
+        let surgeUntil = 0;
 
         const cancelPress = () => {
           if (timer) clearTimeout(timer);
@@ -188,7 +191,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           });
           return range;
         };
-        const selectPoint = (point: MapPoint, approximate: boolean) => {
+        const selectPoint = (point: MapPoint, approximate: boolean, surgeScore: "SURGE" | "SCAN" = "SURGE") => {
           selection++;
           search++;
           pointMarker?.remove();
@@ -207,7 +210,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             marker.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 700, iterations: 3, direction: "alternate" });
           }
           const range = flyTo(point);
-          callbacks.current.onPoint({ ...point, range, interaction: "tap" }, approximate);
+          callbacks.current.onPoint({ ...point, range, surgeScore }, approximate);
         };
         const selectCenter = () => {
           const center = element.center;
@@ -215,7 +218,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             callbacks.current.onMapError("Nie udało się ustalić środka mapy. Kliknij punkt na mapie.");
             return;
           }
-          selectPoint({ lat: center.lat, lng: center.lng }, true);
+          selectPoint({ lat: center.lat, lng: center.lng }, true, "SCAN");
         };
         const openPlace = async (id: string, tappedPoint: MapPoint | null = null) => {
           const request = ++selection;
@@ -223,7 +226,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           try {
             if (tappedPoint) {
               const range = flyTo(tappedPoint);
-              callbacks.current.onPoint({ ...tappedPoint, range, interaction: "tap" }, false);
+              callbacks.current.onPoint({ ...tappedPoint, range, surgeScore: "SURGE" }, false);
             }
             let place = nearbyPlaces.get(id);
             if (!place) {
@@ -236,7 +239,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             const target = tappedPoint ?? location;
             if (!target) throw new Error("Miejsce nie ma współrzędnych.");
             const range = flyTo(target);
-            callbacks.current.onPlace(placeData(place), { ...target, range, interaction: "tap" });
+            callbacks.current.onPlace(placeData(place), { ...target, range, surgeScore: "SURGE" });
           } catch (error) {
             console.error("Nie udało się pobrać szczegółów miejsca:", error);
             if (!cancelled && request === selection) callbacks.current.onMapError("Nie udało się pobrać szczegółów miejsca. Sprawdź dostęp do Places API (New).");
@@ -315,14 +318,25 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           return placeData(nearest);
         };
         const scheduleLiveScan = () => {
+          const now = performance.now();
+          const range = cameraRange();
+          const elapsed = now - prevTime;
+          if (elapsed >= 100) {
+            const deltaRange = prevRange - range;
+            if (deltaRange > 0 && deltaRange / prevRange / (elapsed / 1000) >= 0.5) {
+              surgeUntil = now + 800;
+            }
+            prevRange = range;
+            prevTime = now;
+          }
           if (Date.now() < suppressLiveScanUntil) return;
           const center = element.center;
           if (center) {
             callbacks.current.onLiveScan({
               lat: center.lat,
               lng: center.lng,
-              range: cameraRange(),
-              interaction: "scan",
+              range,
+              surgeScore: now < surgeUntil ? "SURGE" : "SCAN",
             });
           }
         };
@@ -345,7 +359,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
                         : 1_000;
             const point = { lat: location.lat(), lng: location.lng() };
             flyTo(point, range);
-            callbacks.current.onPoint({ ...point, range, interaction: "tap" }, false);
+            callbacks.current.onPoint({ ...point, range, surgeScore: "SURGE" }, false);
           },
           openPlace: (id) => { void openPlace(id); },
           orbit: (point) => element.flyCameraAround({ camera: { center: point, tilt: 60, range: 700 }, durationMillis: 20000, repeatCount: 1 }),
@@ -393,7 +407,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
               callbacks.current.onPlaceLoading();
               if (tappedPoint) {
                 const range = flyTo(tappedPoint);
-                callbacks.current.onPoint({ ...tappedPoint, range, interaction: "tap" }, false);
+                callbacks.current.onPoint({ ...tappedPoint, range, surgeScore: "SURGE" }, false);
               }
               void poiEvent.fetchPlace().then((place) => {
                 if (!cancelled && request === selection) void openPlace(place.id, tappedPoint);
@@ -442,6 +456,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         element.addEventListener("gmp-click", onMapClick);
         element.addEventListener("gmp-error", onMap3DError);
         element.addEventListener("gmp-centerchange", scheduleLiveScan);
+        element.addEventListener("gmp-rangechange", scheduleLiveScan);
         element.addEventListener("idle", scheduleLiveScan);
         element.addEventListener("pointerdown", onPointerDown, true);
         window.addEventListener("pointermove", onPointerMove, true);
@@ -456,6 +471,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           element.removeEventListener("gmp-click", onMapClick);
           element.removeEventListener("gmp-error", onMap3DError);
           element.removeEventListener("gmp-centerchange", scheduleLiveScan);
+          element.removeEventListener("gmp-rangechange", scheduleLiveScan);
           element.removeEventListener("idle", scheduleLiveScan);
           element.removeEventListener("pointerdown", onPointerDown, true);
           window.removeEventListener("pointermove", onPointerMove, true);
