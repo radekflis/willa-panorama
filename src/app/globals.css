@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+.font-scifi {
+  font-family: var(--font-scifi), sans-serif;
+  letter-spacing: 0.05em;
+}
+
 .crystal-dialog {
   background: rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(22px) saturate(140%);
@@ -13,40 +18,13 @@
 }
 
 .bottle-crystal-lens {
-  background: linear-gradient(180deg, rgba(2, 24, 14, 0.84) 0%, rgba(8, 56, 34, 0.42) 22%, rgba(14, 78, 48, 0.28) 50%, rgba(6, 44, 26, 0.48) 78%, rgba(2, 20, 11, 0.88) 100%);
-  backdrop-filter: blur(1px) contrast(1.22) saturate(1.35) brightness(0.95);
-  -webkit-backdrop-filter: blur(1px) contrast(1.22) saturate(1.35) brightness(0.95);
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(160, 255, 205, 0.05) 82%, rgba(255, 255, 255, 0.10) 100%),
+    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(6, 48, 28, 0.22) 0%, rgba(4, 38, 21, 0.42) 58%, rgba(2, 22, 12, 0.78) 100%);
+  backdrop-filter: blur(0.6px) contrast(1.16) saturate(1.25) brightness(1.04);
+  -webkit-backdrop-filter: blur(0.6px) contrast(1.16) saturate(1.25) brightness(1.04);
   border: 0;
-  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.55), inset 0 2px 3px rgba(210, 255, 230, 0.35), inset 0 -3px 8px rgba(0, 15, 8, 0.75);
+  box-shadow: inset 0 1px 0.5px rgba(230, 255, 240, 0.38), inset 0 -1px 1px rgba(0, 14, 7, 0.85), inset 1px 0 1px rgba(180, 255, 215, 0.14), inset -1px 0 1px rgba(0, 14, 7, 0.45), 0 16px 34px rgba(0, 0, 0, 0.52);
   color: #fff;
-  text-shadow: 0 0 6px rgba(255, 255, 255, 0.65), 0 1px 2px rgba(0, 0, 0, 0.9);
-}
-
-.bottle-crystal-lens::before,
-.bottle-crystal-lens::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  border-radius: 999px;
-  pointer-events: none;
-}
-
-.bottle-crystal-lens::before {
-  top: 6%;
-  left: 3%;
-  right: 3%;
-  height: 22%;
-  background: linear-gradient(180deg, rgba(220, 255, 238, 0.42) 0%, rgba(180, 255, 220, 0.08) 65%, transparent 100%);
-  filter: blur(1.5px);
-}
-
-.bottle-crystal-lens::after {
-  bottom: 4%;
-  left: 6%;
-  right: 6%;
-  height: 10%;
-  background: linear-gradient(0deg, rgba(110, 255, 185, 0.28) 0%, transparent 100%);
-  filter: blur(2px);
 }
 
 .bottle-scroll-surface {
@@ -60,7 +38,7 @@
 }
 
 .bottle-crystal-lens input::placeholder {
-  color: #fff;
+  color: rgba(255, 255, 255, 0.95);
   opacity: 1;
 }
 
@@ -70,13 +48,15 @@
 }
 
 .ai-suggestion-base {
-  background: linear-gradient(180deg, rgba(108, 34, 10, 0.9) 0%, rgba(175, 70, 25, 0.65) 35%, rgba(154, 52, 18, 0.74) 65%, rgba(80, 24, 8, 0.9) 100%);
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 190, 130, 0.05) 82%, rgba(255, 255, 255, 0.1)),
+    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(154, 52, 18, 0.55), rgba(108, 34, 10, 0.72) 58%, rgba(62, 18, 5, 0.9));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
 
 .ai-suggestion-key {
-  background: linear-gradient(180deg, rgba(88, 12, 18, 0.95) 0%, rgba(168, 35, 40, 0.72) 35%, rgba(136, 19, 26, 0.86) 65%, rgba(65, 8, 12, 0.96) 100%);
+  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 160, 160, 0.05) 82%, rgba(255, 255, 255, 0.1)),
+    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(136, 19, 26, 0.65), rgba(88, 12, 18, 0.78) 58%, rgba(50, 6, 10, 0.94));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
@@ -85,20 +65,6 @@
 .ai-suggestion-key {
   position: relative;
   box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.4);
-}
-
-.ai-suggestion-base::before,
-.ai-suggestion-key::before {
-  content: "";
-  position: absolute;
-  top: 5%;
-  left: 4%;
-  right: 4%;
-  height: 25%;
-  border-radius: 999px;
-  pointer-events: none;
-  background: linear-gradient(180deg, rgba(255, 235, 215, 0.36), transparent);
-  filter: blur(1px);
 }
 
 .crystal-chip {

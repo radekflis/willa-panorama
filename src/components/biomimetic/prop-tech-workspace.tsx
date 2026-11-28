@@ -470,24 +470,24 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
           <div className={`pointer-events-none absolute bottom-full left-0 mb-1.5 flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
-            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap border-0 font-mono text-[11px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [@media(max-width:360px)]:text-[10px]" onClick={() => chooseSuggestion(suggestion)}>
+            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap border-0 text-[11px] text-[#ffffff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
               {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">SPRZED</span><span className="ai-suggestion-base px-1.5 py-[3px]">aję</span></>
                 : suggestion === "Kupuję" ? <><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">KUP</span><span className="ai-suggestion-base px-1.5 py-[3px]">uję</span></>
                 : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key px-1.5 py-[5px] font-semibold">OKOLICĘ</span></>
                 : <span className="ai-suggestion-base px-1.5 py-[3px]">{suggestion}</span>}
             </button>)}
-            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] font-mono text-[11px] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
+            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] text-[11px] text-[#ffffff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="bottle-crystal-lens pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[14px] font-mono tracking-[0.05em]">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[14px] text-[12px] leading-[1.45] font-medium text-[#ffffff] [text-shadow:0_0_5px_rgba(255,255,255,0.85),0_1px_2px_rgba(0,0,0,0.95)]">
             <button type="button" onClick={() => {
               setScrollLeft(0);
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
-            }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 text-sm leading-none text-white focus-visible:outline-2 focus-visible:outline-white">−</button>
+            }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white">−</button>
             <div ref={bottleScrollRef} className="bottle-scroll-surface relative z-10 h-full overflow-y-auto overscroll-contain px-2 py-7 pr-9">
               <form id="bottle-ai-form" onSubmit={submitQuery}>
                 <div className="relative min-w-0 overflow-hidden">
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-1.5 text-xs">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-1.5">
                     <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query}</span><span className="text-white">{ghost}</span></div>
                   </div>
                   <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); }} onSelect={(event) => setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
@@ -495,13 +495,13 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                       event.preventDefault();
                       setText(`${query}${ghost} `);
                     }
-                  }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-1.5 text-xs text-white outline-none" />
+                  }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-1.5 text-inherit placeholder:text-white/95 outline-none" />
                 </div>
               </form>
-              {mapError && !panelOpen && <p role="alert" className="mt-2 text-sm">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
-              {message && <p role="status" className="mt-2 text-sm">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
+              {mapError && !panelOpen && <p role="alert" className="mt-2">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
+              {message && <p role="status" className="mt-2">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
             </div>
-            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 text-xs font-semibold text-white focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
+            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
           </div>
         </div>
       )}
