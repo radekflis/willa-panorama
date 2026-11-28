@@ -18,12 +18,13 @@
 }
 
 .bottle-crystal-lens {
-  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(160, 255, 205, 0.05) 82%, rgba(255, 255, 255, 0.10) 100%),
-    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(6, 48, 28, 0.22) 0%, rgba(4, 38, 21, 0.42) 58%, rgba(2, 22, 12, 0.78) 100%);
-  backdrop-filter: blur(0.6px) contrast(1.16) saturate(1.25) brightness(1.04);
-  -webkit-backdrop-filter: blur(0.6px) contrast(1.16) saturate(1.25) brightness(1.04);
+  background: linear-gradient(180deg, rgba(160, 255, 195, 0) 0%, rgba(160, 255, 195, 0.14) 16%, rgba(160, 255, 195, 0.04) 30%, rgba(0, 0, 0, 0) 48%, rgba(40, 180, 95, 0.09) 84%, rgba(0, 0, 0, 0) 100%),
+    linear-gradient(180deg, rgba(1, 18, 8, 0.92) 0%, rgba(4, 42, 19, 0.72) 18%, rgba(7, 58, 27, 0.58) 48%, rgba(3, 34, 15, 0.76) 80%, rgba(1, 14, 6, 0.94) 100%);
+  backdrop-filter: blur(1.2px) contrast(1.25) saturate(1.2) brightness(0.82);
+  -webkit-backdrop-filter: blur(1.2px) contrast(1.25) saturate(1.2) brightness(0.82);
   border: 0;
-  box-shadow: inset 0 1px 0.5px rgba(230, 255, 240, 0.38), inset 0 -1px 1px rgba(0, 14, 7, 0.85), inset 1px 0 1px rgba(180, 255, 215, 0.14), inset -1px 0 1px rgba(0, 14, 7, 0.45), 0 16px 34px rgba(0, 0, 0, 0.52);
+  border-radius: 16px;
+  box-shadow: inset 0 12px 18px -8px rgba(0, 10, 4, 0.92), inset 0 -14px 20px -8px rgba(0, 8, 3, 0.96), inset 0 1px 1px rgba(110, 231, 150, 0.42), inset 0 -1px 1px rgba(52, 211, 115, 0.25), 0 0 0 1px rgba(22, 101, 52, 0.65), 0 22px 42px -6px rgba(0, 0, 0, 0.72), 0 8px 16px -4px rgba(0, 18, 8, 0.6);
   color: #fff;
 }
 
@@ -49,14 +50,14 @@
 
 .ai-suggestion-base {
   background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 190, 130, 0.05) 82%, rgba(255, 255, 255, 0.1)),
-    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(154, 52, 18, 0.55), rgba(108, 34, 10, 0.72) 58%, rgba(62, 18, 5, 0.9));
+    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(154, 52, 18, 0.66), rgba(108, 34, 10, 0.8) 58%, rgba(62, 18, 5, 0.94));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
 
 .ai-suggestion-key {
   background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 160, 160, 0.05) 82%, rgba(255, 255, 255, 0.1)),
-    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(136, 19, 26, 0.65), rgba(88, 12, 18, 0.78) 58%, rgba(50, 6, 10, 0.94));
+    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(136, 19, 26, 0.74), rgba(88, 12, 18, 0.85) 58%, rgba(50, 6, 10, 0.97));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
@@ -64,7 +65,7 @@
 .ai-suggestion-base,
 .ai-suggestion-key {
   position: relative;
-  box-shadow: inset 0 -2px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 4px 6px -3px rgba(0, 0, 0, 0.7), inset 0 -4px 6px -3px rgba(0, 0, 0, 0.8);
 }
 
 .crystal-chip {
