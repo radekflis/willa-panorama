@@ -18,11 +18,8 @@ export interface WorkspaceProperty extends PropertyDetailData {
 const TYPES = ["dom", "mieszkanie", "działkę", "apartament"];
 const LOCATIONS = ["w województwie pomorskim", "w dolnośląskim", "w mazowieckim", "nad jeziorem", "w górach"];
 const LENS_BUBBLES = [
-  [12, 31, 0.5], [18, 72, 0.9], [31, 95, 1.1], [47, 61, 0.6], [63, 87, 1.4],
-  [81, 102, 0.7], [94, 69, 0.5], [109, 91, 1], [126, 100, 0.6], [143, 82, 0.8],
-  [158, 96, 1.2], [177, 63, 0.5], [194, 102, 0.9], [210, 85, 0.6], [226, 98, 1.3],
-  [241, 72, 0.5], [258, 94, 0.8], [276, 104, 0.6], [291, 81, 1.1], [307, 96, 0.7],
-  [322, 65, 1], [331, 91, 0.5], [337, 43, 0.8],
+  [18, 72, 0.5], [54, 94, 0.7], [126, 89, 0.5],
+  [231, 98, 0.6], [291, 82, 0.5], [331, 91, 0.6],
 ] as const;
 const ROUTE_MODES: Array<{ value: RouteMode; label: string }> = [
   { value: "DRIVE", label: "Auto" },
@@ -477,16 +474,16 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
           <div className={`pointer-events-none absolute bottom-full left-0 mb-[3px] flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
-            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap rounded-[4px] border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
-              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">SPRZED</span><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">aję</span></>
-                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">KUP</span><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">uję</span></>
-                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key rounded-[4px] px-1.5 py-[4px] font-semibold">OKOLICĘ</span></>
-                : <span className="ai-suggestion-base rounded-[4px] px-1.5 py-[3px]">{suggestion}</span>}
+            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap rounded-[6px] border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
+              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">SPRZED</span><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">aję</span></>
+                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">KUP</span><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">uję</span></>
+                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">OKOLICĘ</span></>
+                : <span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">{suggestion}</span>}
             </button>)}
-            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap rounded-[4px] border-0 px-1.5 py-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
+            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap rounded-[6px] border-0 px-1.5 py-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[6px] text-[12px] leading-[1.45] font-medium text-[#ffffff]">
-            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" viewBox="0 0 345 108">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.45] font-medium text-[#ffffff]">
+            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" opacity="0.45" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
                 <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.12)" stroke="rgba(2, 24, 2, 0.72)" strokeWidth="0.35" />
               </g>)}
