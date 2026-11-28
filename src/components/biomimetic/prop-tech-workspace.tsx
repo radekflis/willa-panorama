@@ -15,8 +15,6 @@ export interface WorkspaceProperty extends PropertyDetailData {
   lng: number;
 }
 
-const TYPES = ["dom", "mieszkanie", "działkę", "apartament"];
-const LOCATIONS = ["w województwie pomorskim", "w dolnośląskim", "w mazowieckim", "nad jeziorem", "w górach"];
 const LENS_BUBBLES = [
   [18, 72, 0.5], [54, 94, 0.7], [126, 89, 0.5],
   [231, 98, 0.6], [291, 82, 0.5], [331, 91, 0.6],
@@ -256,12 +254,6 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   }
 
   const ghost = caretAtEnd ? predictSuffix(query) : "";
-  const typeMatch = query.match(/^(Sprzedaję|Kupuję)\s+(dom|mieszkanie|działkę|apartament)(?:\s|$)/i);
-  const suggestions = typeMatch
-    ? LOCATIONS
-    : /^(Sprzedaję|Kupuję)\s/i.test(query)
-      ? TYPES
-      : ["Sprzedaję", "Kupuję", "Sprawdź okolicę"];
 
   function setText(value: string) {
     setQuery(value);
@@ -271,12 +263,6 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       inputRef.current?.setSelectionRange(value.length, value.length);
       setScrollLeft(inputRef.current?.scrollLeft ?? 0);
     });
-  }
-
-  function chooseSuggestion(value: string) {
-    if (typeMatch) setText(`${typeMatch[1]} ${typeMatch[2]} ${value} `);
-    else if (/^(Sprzedaję|Kupuję)\s/i.test(query)) setText(`${query.match(/^(Sprzedaję|Kupuję)/i)?.[0]} ${value} `);
-    else setText(`${value} `);
   }
 
   async function submitQuery(event: React.FormEvent) {
@@ -473,15 +459,6 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className={`pointer-events-none absolute bottom-full left-0 mb-[3px] flex max-h-[25dvh] w-full items-end justify-between gap-1.5 overflow-auto ${suggestions.length === 3 && !ghost ? "flex-nowrap" : "flex-wrap"}`}>
-            {suggestions.map((suggestion) => <button key={suggestion} type="button" className="ai-suggestion font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto inline-flex shrink-0 cursor-pointer select-none flex-nowrap items-end whitespace-nowrap rounded-[6px] border-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => chooseSuggestion(suggestion)}>
-              {suggestion === "Sprzedaję" ? <><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">SPRZED</span><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">aję</span></>
-                : suggestion === "Kupuję" ? <><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">KUP</span><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">uję</span></>
-                : suggestion === "Sprawdź okolicę" ? <><span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">Sprawdź</span><span className="ai-suggestion-key rounded-[6px] px-1.5 py-[4px] font-semibold">OKOLICĘ</span></>
-                : <span className="ai-suggestion-base rounded-[6px] px-1.5 py-[3px]">{suggestion}</span>}
-            </button>)}
-            {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi text-[10.5px] leading-none text-[#ffffff] tracking-[0.06em] pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap rounded-[6px] border-0 px-1.5 py-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
-          </div>
           <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.45] font-medium text-[#ffffff]">
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" opacity="0.45" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
@@ -493,8 +470,9 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               setMinimized(true);
               requestAnimationFrame(() => restoreRef.current?.focus());
             }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white">−</button>
-            <div ref={bottleScrollRef} className="bottle-scroll-surface relative z-10 flex h-full w-full flex-col items-start justify-start overflow-y-auto overscroll-contain px-[8px] pt-[5px]">
-              <div className="w-full shrink-0 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+            <div className="bottle-scroll-curvature-mask relative z-10 h-full w-full">
+              <div ref={bottleScrollRef} className="bottle-scroll-surface flex h-full w-full flex-col items-start justify-start overflow-y-auto overscroll-contain px-[8px] pt-[5px]">
+                <div className="w-full shrink-0">
                 <form id="bottle-ai-form" className="w-full" onSubmit={submitQuery}>
                   <div className="relative min-w-0 overflow-hidden">
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-0">
@@ -510,6 +488,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                 </form>
                 {mapError && !panelOpen && <p role="alert" className="mt-2">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
                 {message && <p role="status" className="mt-2">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
+                </div>
               </div>
             </div>
             <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
