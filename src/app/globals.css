@@ -18,13 +18,13 @@
 }
 
 .bottle-crystal-lens {
-  background: linear-gradient(180deg, rgba(160, 255, 195, 0) 0%, rgba(160, 255, 195, 0.14) 16%, rgba(160, 255, 195, 0.04) 30%, rgba(0, 0, 0, 0) 48%, rgba(40, 180, 95, 0.09) 84%, rgba(0, 0, 0, 0) 100%),
-    linear-gradient(180deg, rgba(1, 18, 8, 0.92) 0%, rgba(4, 42, 19, 0.72) 18%, rgba(7, 58, 27, 0.58) 48%, rgba(3, 34, 15, 0.76) 80%, rgba(1, 14, 6, 0.94) 100%);
-  backdrop-filter: blur(1.2px) contrast(1.25) saturate(1.2) brightness(0.82);
-  -webkit-backdrop-filter: blur(1.2px) contrast(1.25) saturate(1.2) brightness(0.82);
+  background: radial-gradient(ellipse 80% 70% at 50% 42%, rgba(62, 134, 18, 0.42) 0%, rgba(30, 82, 8, 0.68) 52%, rgba(10, 36, 3, 0.90) 84%, rgba(4, 18, 1, 0.96) 100%),
+    linear-gradient(90deg, rgba(4, 20, 2, 0.85) 0%, rgba(34, 92, 10, 0.15) 14%, rgba(56, 128, 16, 0.08) 50%, rgba(34, 92, 10, 0.18) 86%, rgba(4, 20, 2, 0.88) 100%);
+  backdrop-filter: blur(0.8px) contrast(1.22) saturate(1.35) brightness(0.92);
+  -webkit-backdrop-filter: blur(0.8px) contrast(1.22) saturate(1.35) brightness(0.92);
   border: 0;
-  border-radius: 16px;
-  box-shadow: inset 0 12px 18px -8px rgba(0, 10, 4, 0.92), inset 0 -14px 20px -8px rgba(0, 8, 3, 0.96), inset 0 1px 1px rgba(110, 231, 150, 0.42), inset 0 -1px 1px rgba(52, 211, 115, 0.25), 0 0 0 1px rgba(22, 101, 52, 0.65), 0 22px 42px -6px rgba(0, 0, 0, 0.72), 0 8px 16px -4px rgba(0, 18, 8, 0.6);
+  border-radius: 18px;
+  box-shadow: inset 0 -10px 18px rgba(2, 12, 1, 0.95), inset 10px 0 14px -6px rgba(4, 22, 2, 0.9), inset -10px 0 14px -6px rgba(4, 22, 2, 0.9), inset 0 1px 1px rgba(210, 255, 165, 0.55), 0 18px 38px rgba(0, 0, 0, 0.65);
   color: #fff;
 }
 
@@ -49,15 +49,17 @@
 }
 
 .ai-suggestion-base {
-  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 190, 130, 0.05) 82%, rgba(255, 255, 255, 0.1)),
-    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(154, 52, 18, 0.66), rgba(108, 34, 10, 0.8) 58%, rgba(62, 18, 5, 0.94));
+  background: radial-gradient(ellipse 28% 42% at 5% 0%, rgba(255, 240, 198, 0.7), transparent 75%),
+    radial-gradient(ellipse 28% 42% at 95% 0%, rgba(255, 232, 190, 0.55), transparent 75%),
+    radial-gradient(ellipse 115% 110% at 50% 45%, rgba(172, 65, 12, 0.78), rgba(104, 35, 5, 0.88) 58%, rgba(48, 13, 2, 0.97));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
 
 .ai-suggestion-key {
-  background: linear-gradient(128deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 26%, transparent 48%, rgba(255, 160, 160, 0.05) 82%, rgba(255, 255, 255, 0.1)),
-    radial-gradient(ellipse 115% 110% at 50% 48%, rgba(136, 19, 26, 0.74), rgba(88, 12, 18, 0.85) 58%, rgba(50, 6, 10, 0.97));
+  background: radial-gradient(ellipse 28% 42% at 5% 0%, rgba(255, 225, 215, 0.7), transparent 75%),
+    radial-gradient(ellipse 28% 42% at 95% 0%, rgba(255, 215, 205, 0.55), transparent 75%),
+    radial-gradient(ellipse 115% 110% at 50% 45%, rgba(156, 17, 26, 0.82), rgba(88, 8, 18, 0.9) 58%, rgba(44, 3, 9, 0.98));
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }

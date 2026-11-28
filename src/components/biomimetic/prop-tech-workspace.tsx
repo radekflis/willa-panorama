@@ -478,7 +478,25 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
             </button>)}
             {ghost && <button type="button" className="ai-suggestion ai-suggestion-base font-scifi pointer-events-auto max-w-full cursor-pointer select-none overflow-hidden text-ellipsis whitespace-nowrap border-0 px-1.5 py-[3px] text-[11px] text-[#ffffff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" onClick={() => setText(`${query}${ghost} `)} aria-label={`Uzupełnij: ${ghost}`}>↹ {ghost}</button>}
           </div>
-          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[14px] text-[12px] leading-[1.45] font-medium text-[#ffffff] [text-shadow:0_0_5px_rgba(255,255,255,0.85),0_1px_2px_rgba(0,0,0,0.95)]">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[18px] text-[12px] leading-[1.45] font-medium text-[#ffffff] [text-shadow:0_0_5px_rgba(255,255,255,0.85),0_1px_2px_rgba(0,0,0,0.95)]">
+            <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" viewBox="0 0 345 108">
+              <defs>
+                <linearGradient id="bottle-window-reflection" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#f4ffe6" stopOpacity="0.72" />
+                  <stop offset="0.42" stopColor="#d2ffa5" stopOpacity="0.38" />
+                  <stop offset="1" stopColor="#c5ff9b" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path d="M5 32 Q5 5 35 4 L66 4 Q27 7 16 15 Q9 21 5 32Z" fill="url(#bottle-window-reflection)" />
+              <path d="M279 4 L310 4 Q340 5 340 32 Q336 21 329 15 Q318 7 279 4Z" fill="url(#bottle-window-reflection)" />
+              <path d="M338 22 Q341 40 339 70" fill="none" stroke="url(#bottle-window-reflection)" strokeWidth="1.2" style={{ vectorEffect: "non-scaling-stroke" }} />
+              <g opacity="0.65">
+                {[[23, 55, 1.1], [41, 79, 0.8], [63, 48, 1.4], [83, 91, 0.9], [104, 67, 1.6], [126, 87, 0.7], [149, 53, 1.2], [173, 94, 1.1], [194, 73, 1.8], [216, 50, 0.8], [238, 88, 1.3], [260, 64, 0.9], [282, 91, 1.5], [305, 53, 0.7], [322, 78, 1.2]].map(([x, y, radius]) => <g key={`${x}-${y}`}>
+                  <circle cx={x} cy={y} r={radius} fill="none" stroke="rgba(4,20,2,0.55)" strokeWidth="0.6" />
+                  <circle cx={x - radius * 0.3} cy={y - radius * 0.3} r="0.35" fill="rgba(220,255,190,0.45)" />
+                </g>)}
+              </g>
+            </svg>
             <button type="button" onClick={() => {
               setScrollLeft(0);
               setMinimized(true);
