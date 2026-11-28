@@ -75,62 +75,70 @@ function companyWebsite(value: string | null): string | null {
 
 function parseRichText(value: string, target?: MapScanTarget, place?: MapPlace | null): LensPiece[] {
   const pieces: LensPiece[] = [];
-  const token = /\[\[([^\]|]+)\|(fly|ask|orbit|route)\|([^\]]+)\]\]/gu;
+  const token = /\[\[([\s\S]*?)(\]\]|$)/gu;
   let cursor = 0;
   for (const match of value.matchAll(token)) {
     const index = match.index ?? 0;
     if (index > cursor) pieces.push({ text: value.slice(cursor, index) });
-    const [, label, action, parameter] = match;
-    pieces.push({
-      text: label.trim(),
-      action: action as RubyAction,
-      payload: { target, point: target, place: place ?? undefined, parameter: parameter.trim() },
-    });
+    const [label, action, parameter, ...extra] = match[1].split("|");
+    const text = label.replace(/[\[\]]/gu, "").trim();
+    if (match[2] && text && parameter?.trim() && extra.length === 0 &&
+      (action === "fly" || action === "ask" || action === "orbit" || action === "route")) {
+      pieces.push({
+        text,
+        action,
+        payload: { target, point: target, place: place ?? undefined, parameter: parameter.trim() },
+      });
+    } else if (text) {
+      pieces.push({ text });
+    }
     cursor = index + match[0].length;
   }
   if (cursor < value.length) pieces.push({ text: value.slice(cursor) });
   return pieces;
 }
 
-function useTypewriter(pieces: LensPiece[], immediate: boolean) {
+function useTypewriter(pieces: LensPiece[]) {
   const key = pieces.map((piece) => JSON.stringify({
     action: piece.action ?? "text",
     text: piece.text,
     point: piece.payload?.point,
     place: piece.payload?.place?.name,
+    parameter: piece.payload?.parameter,
     url: piece.payload?.url,
     phone: piece.payload?.phone,
   })).join("");
   const length = pieces.reduce((total, piece) => total + piece.text.length, 0);
-  const [typed, setTyped] = useState(0);
+  const [progress, setProgress] = useState({ key: "", typed: 0 });
 
   useEffect(() => {
     if (!length) {
-      setTyped(0);
+      setProgress({ key, typed: 0 });
       return;
     }
-    if (immediate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setTyped(length);
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setProgress({ key, typed: length });
       return;
     }
 
     let current = 0;
     let timeout: ReturnType<typeof setTimeout> | null = null;
-    setTyped(0);
+    setProgress({ key, typed: 0 });
     const tick = () => {
       current += 1;
-      setTyped(current);
+      setProgress({ key, typed: current });
       if (current < length) timeout = setTimeout(tick, 12 + (current % 5));
     };
     timeout = setTimeout(tick, 12);
     return () => {
       if (timeout) clearTimeout(timeout);
     };
-  }, [key, length, immediate]);
+  }, [key, length]);
 
+  const typed = progress.key === key ? progress.typed : 0;
   return {
-    typed: immediate ? length : typed,
-    complete: immediate || typed >= length,
+    typed,
+    complete: typed >= length,
   };
 }
 
@@ -444,7 +452,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     if (message) pieces.push({ text: `\n${message}` });
     return pieces;
   }, [approximate, mapError, message, place, point, scanBusy, selectedTarget, verdict, verdictBusy]);
-  const { typed, complete } = useTypewriter(lensPieces, Boolean(verdict));
+  const { typed, complete } = useTypewriter(lensPieces);
 
   useEffect(() => {
     const surface = bottleScrollRef.current;

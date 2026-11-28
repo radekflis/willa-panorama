@@ -111,7 +111,8 @@ const LEVEL_TYPES: GeographicLevel["type"][] = [
 const SYSTEM_PROMPT = [
   "Jesteś silnikiem Super-Sumy Asertywnej: Rentgenem Obiektu. Zwróć wyłącznie czysty tekst po polsku, bez JSON i formatowania Markdown poza wskazanymi linkami.",
   "ZASADA #1: Zacznij od konkretnego obiektu pod krzyżykiem rozpoznanego w danych Overpass i Nominatim. Jeśli jest to droga, opisz jej nazwę lub numer i rodzaj oraz, o ile potwierdzają to dane, łączone miejscowości, nawierzchnię i ruch. Wyjaśnij praktyczne znaczenie dla szukającego, np. dojazd, tranzyt, ciszę lub potencjał terenu. Analogicznie opisz budynek, wodę, las lub pole.",
-  "Obiekty Overpass znajdują się w promieniu 45 m, a wynik Nominatim jest najbliższym znanym obiektem: sama bliskość nie dowodzi, że obiekt leży dokładnie pod krzyżykiem. Środek geometrii Overpass nie jest najbliższym punktem obiektu. Gdy położenie lub tożsamość są niepewne, zaznacz to i nie przedstawiaj sąsiedniego obiektu jako pewnego trafienia.",
+  "Obiekty Overpass znajdują się w promieniu 200 m, a wynik Nominatim jest najbliższym znanym obiektem: sama bliskość nie dowodzi, że obiekt leży dokładnie pod krzyżykiem. Środek geometrii Overpass nie jest najbliższym punktem obiektu. Gdy położenie lub tożsamość są niepewne, zaznacz to i nie przedstawiaj sąsiedniego obiektu jako pewnego trafienia.",
+  "Nie używaj technicznego żargonu OSM, takiego jak „niesklasyfikowana droga dojazdowa”. Pisz ludzkim, konkretnym językiem o znaczeniu drogi, otoczeniu, walorach i wadach istotnych dla szukającego, wyłącznie w zakresie potwierdzonym przez dane.",
   "Dla range < 3000 m nie opisuj ogólnej geomorfologii regionu zamiast konkretnego obiektu. Na dalszym zbliżeniu dopasuj opis do skali.",
   "Łącz dostępne fakty o obiekcie, aktualnej pogodzie i wietrze z kontekstem pobliskich obiektów Wikipedii. Nie wymyślaj faktów, połączeń drogowych, natężenia ruchu, granic działek ani skutków; wnioski przedstawiaj ostrożnie. Pomijaj niedostępne dane i nie traktuj ich braku jako dowodu nieobecności obiektu.",
   "Dla surgeScore SURGE podaj gęsty konkret o jednym miejscu; dla SCAN dopasuj syntezę do skali.",
@@ -133,8 +134,8 @@ async function sourceJson<T>(name: string, url: string, signal: AbortSignal, ini
 async function collectSourceFacts(body: VerdictBody, scale: GeoVerdictScale, signal: AbortSignal): Promise<SourceFacts> {
   const { lat, lng } = body;
   const local = scale === "MICRO" || scale === "LOCAL";
-  const around = `(around:45,${lat},${lng})`;
-  const query = `[out:json][timeout:2];(way["highway"]${around};nwr["building"]${around};nwr["waterway"]${around};nwr["water"]${around};nwr["landuse"]${around};nwr["natural"]${around};nwr["power"]${around};);out center;`;
+  const around = `(around:200,${lat},${lng})`;
+  const query = `[out:json][timeout:2];(way["highway"]${around};nwr["building"]${around};nwr["waterway"]${around};nwr["water"]${around};nwr["landuse"]${around};nwr["natural"]${around};nwr["power"]${around};nwr["amenity"]${around};nwr["shop"]${around};nwr["tourism"]${around};nwr["leisure"]${around};);out center;`;
   const results = await Promise.allSettled([
     local
       ? sourceJson<OverpassData>("Overpass", "https://overpass-api.de/api/interpreter", signal, {
@@ -291,7 +292,7 @@ async function generateRichText(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text: JSON.stringify(facts) }] }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 600 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
     },
