@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { setTimeout as delay } from "node:timers/promises";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 export type GeoVerdictScale = "MACRO" | "REGIONAL" | "LOCAL" | "MICRO";
 export type GeoVerdict = {
@@ -104,7 +105,7 @@ function geographicLevels(results: GeocodeResult[]): GeographicLevel[] {
 async function reverseGeocode(lat: number, lng: number, key: string, signal: AbortSignal): Promise<ReversePlace> {
   const response = await fetch(
     `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&language=pl&key=${encodeURIComponent(key)}`,
-    { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) },
+    { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]) },
   );
   if (!response.ok) throw new Error(`Geocoding: HTTP ${response.status}`);
   const data: { status?: string; results?: GeocodeResult[] } = await response.json();
@@ -187,9 +188,14 @@ async function generateRichText(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text: JSON.stringify(facts) }] }],
-        generationConfig: { responseMimeType: "application/json", temperature: 0.2 },
+        generationConfig: {
+          responseMimeType: "application/json",
+          temperature: 0.6,
+          maxOutputTokens: 450,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
       }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
     },
   );
   let response = await requestGemini("gemini-3.8-flash");
