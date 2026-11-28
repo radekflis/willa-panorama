@@ -476,7 +476,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[14px] leading-[1.35] font-medium uppercase">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.35] font-medium">
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" opacity="0.45" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
                 <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.12)" stroke="rgba(2, 24, 2, 0.72)" strokeWidth="0.35" />
