@@ -54,6 +54,50 @@ type ReversePlace = {
   geographicLevels: GeographicLevel[];
 };
 
+type SourceResult<T> =
+  | { status: "ok"; data: T }
+  | { status: "unavailable" | "skipped"; data: null };
+
+type OverpassData = {
+  remark?: string;
+  elements: Array<{
+    type: "node" | "way" | "relation";
+    id: number;
+    lat?: number;
+    lon?: number;
+    center?: { lat: number; lon: number };
+    tags?: Record<string, string>;
+  }>;
+};
+
+type NominatimData = {
+  display_name?: string;
+  category?: string;
+  type?: string;
+  lat?: string;
+  lon?: string;
+  address?: Record<string, string>;
+  error?: string;
+};
+
+type MeteoData = {
+  elevation?: number;
+  current?: { temperature_2m?: number; wind_speed_10m?: number; weather_code?: number; time?: string };
+  current_units?: { temperature_2m?: string; wind_speed_10m?: string };
+};
+
+type WikipediaData = {
+  query?: { geosearch?: Array<{ title: string; lat: number; lon: number; dist: number; pageid: number }> };
+  error?: { info?: string };
+};
+
+type SourceFacts = {
+  overpass: SourceResult<OverpassData>;
+  nominatim: SourceResult<NominatimData>;
+  openMeteo: SourceResult<MeteoData>;
+  wikipedia: SourceResult<NonNullable<NonNullable<WikipediaData["query"]>["geosearch"]>>;
+};
+
 const LEVEL_TYPES: GeographicLevel["type"][] = [
   "country",
   "administrative_area_level_1",
@@ -65,14 +109,79 @@ const LEVEL_TYPES: GeographicLevel["type"][] = [
 ];
 
 const SYSTEM_PROMPT = [
-  "Jesteś silnikiem Super-Sumy Asertywnej. Zwróć wyłącznie czysty tekst po polsku, bez JSON i formatowania Markdown poza wskazanymi linkami.",
-  "Rozpoznaj konkretny obiekt geograficzny pod lat i lng adekwatny do wysokości kamery range: kraj, wyspę, morze, pasmo górskie, miasto, jezioro lub dzielnicę.",
-  "Zacznij od najbardziej gwałtownej, kontrastowej lub wyjątkowej cechy geografii, ekologii, pogody albo natury tego miejsca, na przykład zderzenia mas powietrza, uskoku, mikroklimatu, rzadkiego ekosystemu lub nasłonecznienia. Unikaj ogólników i nie wymyślaj faktów.",
-  "Dla surgeScore SURGE podaj gęsty, chirurgiczny konkret o jednym miejscu; dla SCAN przedstaw szeroką, żywą syntezę całego obszaru, wyspy lub regionu.",
+  "Jesteś silnikiem Super-Sumy Asertywnej: Rentgenem Obiektu. Zwróć wyłącznie czysty tekst po polsku, bez JSON i formatowania Markdown poza wskazanymi linkami.",
+  "ZASADA #1: Zacznij od konkretnego obiektu pod krzyżykiem rozpoznanego w danych Overpass i Nominatim. Jeśli jest to droga, opisz jej nazwę lub numer i rodzaj oraz, o ile potwierdzają to dane, łączone miejscowości, nawierzchnię i ruch. Wyjaśnij praktyczne znaczenie dla szukającego, np. dojazd, tranzyt, ciszę lub potencjał terenu. Analogicznie opisz budynek, wodę, las lub pole.",
+  "Obiekty Overpass znajdują się w promieniu 45 m, a wynik Nominatim jest najbliższym znanym obiektem: sama bliskość nie dowodzi, że obiekt leży dokładnie pod krzyżykiem. Środek geometrii Overpass nie jest najbliższym punktem obiektu. Gdy położenie lub tożsamość są niepewne, zaznacz to i nie przedstawiaj sąsiedniego obiektu jako pewnego trafienia.",
+  "Dla range < 3000 m nie opisuj ogólnej geomorfologii regionu zamiast konkretnego obiektu. Na dalszym zbliżeniu dopasuj opis do skali.",
+  "Łącz dostępne fakty o obiekcie, aktualnej pogodzie i wietrze z kontekstem pobliskich obiektów Wikipedii. Nie wymyślaj faktów, połączeń drogowych, natężenia ruchu, granic działek ani skutków; wnioski przedstawiaj ostrożnie. Pomijaj niedostępne dane i nie traktuj ich braku jako dowodu nieobecności obiektu.",
+  "Dla surgeScore SURGE podaj gęsty konkret o jednym miejscu; dla SCAN dopasuj syntezę do skali.",
   "Jeśli intentTrail nie jest pusty, wyraźnie sprofiluj odczyt i dobór nowych linków pod zapisane zainteresowania. Jeśli przekazano customQuestion, odpowiedz na nie.",
-  "Napisz po polsku 5–7 treściwych zdań i wpleć w nie 6–8 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]] albo [[Etykieta|ask|Konkretne pytanie o ekologię, pogodę lub geografię tego miejsca]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
+  "Napisz po polsku 4–6 treściwych zdań i wpleć w nie 5–7 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]] albo [[Etykieta|ask|Konkretne pytanie]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
   "Uwzględnij poziomy geokodowania, nearestPlace i intelligence, jeżeli są dostępne. Nigdy nie pokazuj współrzędnych GPS ani technicznych opisów punktu, skali lub kamery, ani zdań w rodzaju „Punkt otacza obszar Wybrany makroregion”.",
 ].join(" ");
+
+async function sourceJson<T>(name: string, url: string, signal: AbortSignal, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    ...init,
+    cache: "no-store",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(2_500)]),
+  });
+  if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
+async function collectSourceFacts(body: VerdictBody, scale: GeoVerdictScale, signal: AbortSignal): Promise<SourceFacts> {
+  const { lat, lng } = body;
+  const local = scale === "MICRO" || scale === "LOCAL";
+  const around = `(around:45,${lat},${lng})`;
+  const query = `[out:json][timeout:2];(way["highway"]${around};nwr["building"]${around};nwr["waterway"]${around};nwr["water"]${around};nwr["landuse"]${around};nwr["natural"]${around};nwr["power"]${around};);out center;`;
+  const results = await Promise.allSettled([
+    local
+      ? sourceJson<OverpassData>("Overpass", "https://overpass-api.de/api/interpreter", signal, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ data: query }).toString(),
+      }).then((data) => {
+        if (data.remark) throw new Error(`Overpass: ${data.remark}`);
+        if (!Array.isArray(data.elements)) throw new Error("Overpass: nieprawidłowa odpowiedź");
+        return data;
+      })
+      : Promise.resolve(null),
+    sourceJson<NominatimData>("Nominatim", `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=pl`, signal, {
+      headers: { "User-Agent": "WillaPanorama/1.0" },
+    }).then((data) => {
+      if (data.error) throw new Error(`Nominatim: ${data.error}`);
+      if (!data.display_name && !data.address) throw new Error("Nominatim: nieprawidłowa odpowiedź");
+      return data;
+    }),
+    sourceJson<MeteoData>("Open-Meteo", `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,wind_speed_10m,weather_code`, signal).then((data) => {
+      if (!data.current) throw new Error("Open-Meteo: brak aktualnej pogody");
+      return data;
+    }),
+    sourceJson<WikipediaData>("Wikipedia", `https://pl.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lng}&gsradius=5000&gslimit=3&format=json`, signal, {
+      headers: { "User-Agent": "WillaPanorama/1.0" },
+    }).then((data) => {
+      if (data.error || !Array.isArray(data.query?.geosearch)) throw new Error(`Wikipedia: ${data.error?.info ?? "nieprawidłowa odpowiedź"}`);
+      return data.query.geosearch;
+    }),
+  ] as const);
+
+  const names = ["Overpass", "Nominatim", "Open-Meteo", "Wikipedia"];
+  for (const [index, result] of results.entries()) {
+    if (result.status === "rejected") console.error(`Nie udało się pobrać danych (${names[index]}):`, result.reason);
+  }
+  const source = <T>(result: PromiseSettledResult<T>): SourceResult<NonNullable<T>> => {
+    if (result.status === "rejected") return { status: "unavailable", data: null };
+    if (result.value == null) return { status: "skipped", data: null };
+    return { status: "ok", data: result.value };
+  };
+  return {
+    overpass: source(results[0]),
+    nominatim: source(results[1]),
+    openMeteo: source(results[2]),
+    wikipedia: source(results[3]),
+  };
+}
 
 function scaleForRange(range: number): GeoVerdictScale {
   if (range > 150_000) return "MACRO";
@@ -155,6 +264,7 @@ async function generateRichText(
   reverse: ReversePlace,
   scale: GeoVerdictScale,
   name: string,
+  sources: SourceFacts,
   apiKey: string,
   signal: AbortSignal,
 ): Promise<Pick<GeoVerdict, "entityName" | "richText">> {
@@ -171,6 +281,7 @@ async function generateRichText(
     reverseGeocodedAddress: reverse.address,
     nearestPlace: body.nearestPlace ?? null,
     intelligence: body.intelligence ?? null,
+    sources,
   };
   const requestGemini = (model: string) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -253,18 +364,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ scale, entityName: "", richText: "Brak klucza GEMINI_API_KEY na serwerze", source: "fallback" } satisfies GeoVerdict);
   }
   const mapsKey = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
-  let reverse: ReversePlace = { address: null, geographicLevels: [] };
-  if (mapsKey) {
-    try {
-      reverse = await reverseGeocode(body.lat, body.lng, mapsKey, request.signal);
-    } catch (error) {
+  const [sources, reverse] = await Promise.all([
+    collectSourceFacts(body, scale, request.signal),
+    mapsKey ? reverseGeocode(body.lat, body.lng, mapsKey, request.signal).catch((error) => {
       console.error("Reverse geocoding werdyktu nie powiódł się:", error);
-    }
-  }
+      return { address: null, geographicLevels: [] };
+    }) : Promise.resolve({ address: null, geographicLevels: [] }),
+  ]);
 
   const fallbackName = entityName(body, reverse, scale);
   try {
-    const generated = await generateRichText(body, reverse, scale, fallbackName, apiKey, request.signal);
+    const generated = await generateRichText(body, reverse, scale, fallbackName, sources, apiKey, request.signal);
     return NextResponse.json({ scale, ...generated, source: "gemini" } satisfies GeoVerdict);
   } catch (error) {
     console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
