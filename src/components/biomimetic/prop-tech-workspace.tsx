@@ -92,7 +92,7 @@ function parseRichText(value: string, target?: MapScanTarget, place?: MapPlace |
   return pieces;
 }
 
-function useTypewriter(pieces: LensPiece[]) {
+function useTypewriter(pieces: LensPiece[], immediate: boolean) {
   const key = pieces.map((piece) => JSON.stringify({
     action: piece.action ?? "text",
     text: piece.text,
@@ -109,7 +109,7 @@ function useTypewriter(pieces: LensPiece[]) {
       setTyped(0);
       return;
     }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (immediate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setTyped(length);
       return;
     }
@@ -126,11 +126,11 @@ function useTypewriter(pieces: LensPiece[]) {
     return () => {
       if (timeout) clearTimeout(timeout);
     };
-  }, [key, length]);
+  }, [key, length, immediate]);
 
   return {
-    typed,
-    complete: typed >= length,
+    typed: immediate ? length : typed,
+    complete: immediate || typed >= length,
   };
 }
 
@@ -316,6 +316,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       const controller = new AbortController();
       verdictRequest.current = controller;
       setVerdictBusy(true);
+      setVerdict(null);
       setMapError(null);
       const parsedAqi = analysis?.airQuality?.aqiDisplay == null
         ? undefined
@@ -403,62 +404,47 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   }
 
   const lensPieces = useMemo<LensPiece[]>(() => {
-    if (!point && !place && !scanBusy && !verdictBusy) return message ? [{ text: message }] : [];
+    if (!point && !place && !scanBusy && !verdictBusy && !mapError) return message ? [{ text: message }] : [];
     const pieces: LensPiece[] = [];
     const selectedPoint = point ?? place?.location ?? undefined;
-    if (scanBusy && !verdict) pieces.push({ text: "Skanowanie geoprzestrzenne…" });
-    if (verdict) {
-      pieces.push({ text: verdict.entityName }, { text: "\n" });
+    if (scanBusy || verdictBusy) {
+      pieces.push({ text: "Skanowanie terenu..." });
+    } else if (verdict) {
       pieces.push(...parseRichText(verdict.richText, selectedTarget ?? undefined, place));
       pieces.push({ text: "\n" });
-    } else if (!scanBusy && place) {
+    } else if (place) {
       pieces.push({ text: place.name, action: "place", payload: { place, point: selectedPoint } }, { text: "\n" });
       pieces.push({
         text: [place.category || "Miejsce", place.rating != null ? `★ ${place.rating}` : null].filter(Boolean).join(" · "),
       });
       if (place.ratingCount != null) pieces.push({ text: ` · ${place.ratingCount} ocen` });
       if (place.address) pieces.push({ text: `\n${place.address}` });
-    } else if (selectedPoint && !scanBusy) {
+    } else if (selectedPoint) {
       pieces.push({ text: "Wybrane miejsce" });
     }
-    if (verdictBusy && !scanBusy && !verdict) pieces.push({ text: "Odczyt intencji z tej skali…" });
-    if (analysis && !verdict) {
-      pieces.push({ text: `\nWysokość: ${analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}` });
-      pieces.push({
-        text: `\nPogoda: ${analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}`,
-      });
-      pieces.push({
-        text: `\nPowietrze: ${analysis.airQuality ? [analysis.airQuality.aqiDisplay, analysis.airQuality.category].filter(Boolean).join(" · ") || "brak danych" : "brak danych"}`,
-      });
-      pieces.push({
-        text: `\nSłońce: ${analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}`,
-      });
-    }
-    if (place?.hours.length && !verdict) pieces.push({ text: `\nDziś i w tygodniu: ${place.hours.join(" · ")}` });
+    if (place?.hours.length && !verdict && !scanBusy && !verdictBusy) pieces.push({ text: `\nDziś i w tygodniu: ${place.hours.join(" · ")}` });
     if (mapError) pieces.push({ text: `\n${mapError}` });
-    if (selectedPoint && !verdict) {
-      pieces.push({ text: "\n" });
-      pieces.push({ text: "Trasa", action: "route", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
-      pieces.push({ text: "Przelot 360°", action: "orbit", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
-      pieces.push({ text: "Okolica", action: "area", payload: { point: selectedPoint, place: place ?? undefined } });
-    }
-    const website = !verdict ? companyWebsite(place?.website ?? null) : null;
+    const website = !verdict && !scanBusy && !verdictBusy ? companyWebsite(place?.website ?? null) : null;
     if (website) pieces.push({ text: " ", }, { text: "Strona", action: "website", payload: { url: website, place: place ?? undefined } });
-    if (place?.phone && !verdict) pieces.push({ text: " ", }, { text: "Zadzwoń", action: "call", payload: { phone: place.phone, place } });
-    if (approximate && !verdict) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
+    if (place?.phone && !verdict && !scanBusy && !verdictBusy) pieces.push({ text: " ", }, { text: "Zadzwoń", action: "call", payload: { phone: place.phone, place } });
+    if (approximate && !verdict && !scanBusy && !verdictBusy) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
     if (message) pieces.push({ text: `\n${message}` });
     return pieces;
-  }, [analysis, approximate, mapError, message, place, point, scanBusy, selectedTarget, verdict, verdictBusy]);
-  const { typed, complete } = useTypewriter(lensPieces);
+  }, [approximate, mapError, message, place, point, scanBusy, selectedTarget, verdict, verdictBusy]);
+  const { typed, complete } = useTypewriter(lensPieces, Boolean(verdict));
 
   useEffect(() => {
     const surface = bottleScrollRef.current;
-    if (!surface) return;
+    if (!surface || verdict) return;
     surface.scrollTo({
       top: surface.scrollHeight,
       behavior: "auto",
     });
-  }, [typed]);
+  }, [typed, verdict]);
+
+  useEffect(() => {
+    if (verdict) bottleScrollRef.current?.scrollTo({ top: 0, behavior: "auto" });
+  }, [verdict, minimized]);
 
   const ghost = caretAtEnd ? predictSuffix(query) : "";
 

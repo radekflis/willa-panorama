@@ -65,7 +65,7 @@ const LEVEL_TYPES: GeographicLevel["type"][] = [
 ];
 
 const SYSTEM_PROMPT = [
-  "Jesteś silnikiem Super-Sumy Asertywnej. Zwróć wyłącznie poprawny JSON: {\"entityName\":\"...\",\"richText\":\"...\"}.",
+  "Jesteś silnikiem Super-Sumy Asertywnej. Zwróć wyłącznie czysty tekst po polsku, bez JSON i formatowania Markdown poza wskazanymi linkami.",
   "Rozpoznaj konkretny obiekt geograficzny pod lat i lng adekwatny do wysokości kamery range: kraj, wyspę, morze, pasmo górskie, miasto, jezioro lub dzielnicę.",
   "Zacznij od najbardziej gwałtownej, kontrastowej lub wyjątkowej cechy geografii, ekologii, pogody albo natury tego miejsca, na przykład zderzenia mas powietrza, uskoku, mikroklimatu, rzadkiego ekosystemu lub nasłonecznienia. Unikaj ogólników i nie wymyślaj faktów.",
   "Dla surgeScore SURGE podaj gęsty, chirurgiczny konkret o jednym miejscu; dla SCAN przedstaw szeroką, żywą syntezę całego obszaru, wyspy lub regionu.",
@@ -150,14 +150,6 @@ function entityName(body: VerdictBody, reverse: ReversePlace, scale: GeoVerdictS
     "Wybrany makroregion";
 }
 
-function countTokens(value: string): number {
-  return [...value.matchAll(/\[\[([^\]|]+)\|(fly|ask)\|([^\]]+)\]\]/gu)].length;
-}
-
-function countSentences(value: string): number {
-  return value.replace(/\[\[[^\]]+\]\]/gu, "link").split(/[.!?]+/u).filter((part) => part.trim()).length;
-}
-
 async function generateRichText(
   body: VerdictBody,
   reverse: ReversePlace,
@@ -188,12 +180,7 @@ async function generateRichText(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text: JSON.stringify(facts) }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.6,
-          maxOutputTokens: 450,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 600 },
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
     },
@@ -218,24 +205,9 @@ async function generateRichText(
     throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}) [klucz ...${keyTail}]: ${data?.error?.message ?? responseText}`);
-  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+  const raw = data?.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
   if (!raw) throw new Error(`Błąd Gemini (${response.status}): API nie zwróciło odczytu.`);
-  let result: { entityName?: unknown; richText?: unknown } | null;
-  try {
-    result = JSON.parse(raw);
-  } catch (error) {
-    throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!result || typeof result.entityName !== "string" || !result.entityName.trim() ||
-      typeof result.richText !== "string" || !result.richText.trim() ||
-      result.entityName.length > 160 || result.richText.length > 3000 ||
-      countSentences(result.richText) < 5 || countSentences(result.richText) > 7 ||
-      countTokens(result.richText) < 6 || countTokens(result.richText) > 8 ||
-      (result.richText.match(/\[\[/gu)?.length ?? 0) !== countTokens(result.richText) ||
-      /(?:-?\d{1,3}[.,]\d{2,}\s*[,;/]\s*-?\d{1,3}[.,]\d{2,}|współrzędn|punkt otacza obszar)/iu.test(`${result.entityName} ${result.richText}`)) {
-    throw new Error(`Błąd Gemini (${response.status}): nieprawidłowy odczyt Super-Sumy Asertywnej.`);
-  }
-  return { entityName: result.entityName.trim(), richText: result.richText.trim() };
+  return { entityName: "", richText: raw };
 }
 
 function validBody(value: unknown): value is VerdictBody {
@@ -296,7 +268,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ scale, ...generated, source: "gemini" } satisfies GeoVerdict);
   } catch (error) {
     console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = (error instanceof Error ? error.message : String(error)).trim() || "Nie udało się uzyskać odpowiedzi Gemini.";
     return NextResponse.json({ scale, entityName: "", richText: message, source: "fallback" } satisfies GeoVerdict);
   }
 }
