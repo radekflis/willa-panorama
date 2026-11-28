@@ -16,6 +16,8 @@ export interface WorkspaceProperty extends PropertyDetailData {
 }
 
 const LENS_BUBBLES = [
+  [24, 10, 0.6], [79, 17, 0.5], [142, 8, 0.7],
+  [206, 16, 0.5], [265, 9, 0.6], [319, 18, 0.5],
   [18, 72, 0.5], [54, 94, 0.7], [126, 89, 0.5],
   [231, 98, 0.6], [291, 82, 0.5], [331, 91, 0.6],
 ] as const;
@@ -70,9 +72,12 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const mapRef = useRef<PropertyMapHandle>(null);
   const analysisRequest = useRef(0);
   const routeRequest = useRef(0);
+  const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
   const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [caretPosition, setCaretPosition] = useState(0);
+  const [typing, setTyping] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -94,6 +99,10 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [routeBusy, setRouteBusy] = useState(false);
   const [routeMode, setRouteMode] = useState<RouteMode>("DRIVE");
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
+
+  useEffect(() => () => {
+    if (typingTimeout.current) clearTimeout(typingTimeout.current);
+  }, []);
 
   useEffect(() => {
     if (!message || !bottleScrollRef.current) return;
@@ -255,9 +264,17 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
 
   const ghost = caretAtEnd ? predictSuffix(query) : "";
 
+  function markTyping() {
+    setTyping(true);
+    if (typingTimeout.current) clearTimeout(typingTimeout.current);
+    typingTimeout.current = setTimeout(() => setTyping(false), 700);
+  }
+
   function setText(value: string) {
     setQuery(value);
     setCaretAtEnd(true);
+    setCaretPosition(value.length);
+    markTyping();
     requestAnimationFrame(() => {
       inputRef.current?.focus();
       inputRef.current?.setSelectionRange(value.length, value.length);
@@ -459,7 +476,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.45] font-medium text-[#ffffff]">
+          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[14px] leading-[1.35] font-medium uppercase">
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" opacity="0.45" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
                 <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.12)" stroke="rgba(2, 24, 2, 0.72)" strokeWidth="0.35" />
@@ -476,17 +493,18 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                 <form id="bottle-ai-form" className="w-full" onSubmit={submitQuery}>
                   <div className="relative min-w-0 overflow-hidden">
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-0">
-                      <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query}</span><span className="text-white">{ghost}</span></div>
+                      <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(0, caretPosition)}</span>{typing && <span className="bottle-laser-spark" />}<span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(caretPosition)}</span><span className="opacity-60">{ghost}</span></div>
                     </div>
-                    <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); }} onSelect={(event) => setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
+                    <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); setCaretPosition(event.target.selectionStart ?? event.target.value.length); markTyping(); }} onSelect={(event) => { setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length); setCaretPosition(event.currentTarget.selectionStart ?? event.currentTarget.value.length); }} onBlur={() => setTyping(false)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
                       if (ghost && (event.key === "Tab" || event.key === "ArrowRight")) {
                         event.preventDefault();
                         setText(`${query}${ghost} `);
                       }
-                    }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-0 text-inherit placeholder:text-white/95 outline-none" />
+                    }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-0 text-inherit outline-none" />
                   </div>
                 </form>
                 {mapError && !panelOpen && <p role="alert" className="mt-2">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
+                {busy && <p role="status" className="mt-2">Przetwarzanie…<span aria-hidden="true" className="bottle-laser-spark" /></p>}
                 {message && <p role="status" className="mt-2">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
                 </div>
               </div>

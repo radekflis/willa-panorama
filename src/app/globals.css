@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 .font-scifi {
-  font-family: var(--font-scifi), sans-serif;
-  letter-spacing: 0.05em;
+  font-family: var(--font-engraved), sans-serif;
+  letter-spacing: 0.08em;
 }
 
 .crystal-dialog {
@@ -19,15 +19,15 @@
 
 .bottle-crystal-lens {
   background:
-    linear-gradient(90deg, rgba(2, 28, 5, 0.88) 0%, rgba(10, 78, 18, 0.48) 13%, rgba(18, 112, 26, 0.34) 30%, rgba(14, 96, 22, 0.38) 55%, rgba(8, 68, 14, 0.50) 84%, rgba(2, 26, 5, 0.90) 100%),
-    linear-gradient(180deg, rgba(180, 255, 190, 0.14) 0%, rgba(12, 82, 18, 0.0) 18%, rgba(6, 48, 10, 0.22) 76%, rgba(1, 22, 4, 0.84) 100%);
-  backdrop-filter: contrast(1.18) saturate(1.38) brightness(0.92);
-  -webkit-backdrop-filter: contrast(1.18) saturate(1.38) brightness(0.92);
+    linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%),
+    linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%);
+  backdrop-filter: contrast(1.24) saturate(1.42) brightness(0.88);
+  -webkit-backdrop-filter: contrast(1.24) saturate(1.42) brightness(0.88);
   border: 0;
   border-radius: 10px;
-  box-shadow: inset 4px 0 10px rgba(120, 255, 135, 0.12), inset -6px 0 14px rgba(1, 18, 3, 0.78), inset 0 -8px 16px rgba(1, 18, 3, 0.82), 0 18px 36px rgba(0, 0, 0, 0.62);
-  color: #fff;
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.85), 0 2px 1px rgba(1, 16, 3, 0.95), 0 4px 5px rgba(2, 24, 5, 0.75), 0 3px 9px rgba(40, 180, 60, 0.35);
+  box-shadow: inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65), 0 20px 42px rgba(0, 0, 0, 0.72);
+  color: rgba(232, 245, 234, 0.90);
+  text-shadow: 0 1px 0 rgba(2, 18, 4, 0.95), 0 -0.5px 0 rgba(255, 255, 255, 0.35), 0 0 2px rgba(210, 238, 215, 0.35);
   transform: none;
 }
 
@@ -47,8 +47,38 @@
 }
 
 .bottle-crystal-lens input::placeholder {
-  color: rgba(255, 255, 255, 0.95);
+  color: inherit;
   opacity: 1;
+}
+
+.bottle-crystal-lens input {
+  caret-color: #ff6b2b;
+}
+
+.bottle-laser-spark {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 0;
+  vertical-align: baseline;
+}
+
+.bottle-laser-spark::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  bottom: 0.3em;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ff7a33;
+  box-shadow: 0 0 8px #ff4d00;
+  animation: bottle-laser-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes bottle-laser-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }
 
 .crystal-chip {
@@ -69,6 +99,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .crystal-dialog { animation: none; }
+  .bottle-laser-spark::after { animation: none; }
 }
 
 :root {

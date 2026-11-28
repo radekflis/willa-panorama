@@ -1,12 +1,12 @@
 import { BiomimeticLiquidLayer } from "@/components/biomimetic-liquid-layer";
 import type { Metadata } from "next";
-import { Chakra_Petch } from "next/font/google";
+import { Barlow_Condensed } from "next/font/google";
 import "./globals.css";
 
-const chakraPetch = Chakra_Petch({
+const barlowCondensed = Barlow_Condensed({
   subsets: ["latin", "latin-ext"],
   weight: ["400", "500", "600"],
-  variable: "--font-scifi",
+  variable: "--font-engraved",
 });
 
 export const metadata: Metadata = {
@@ -19,7 +19,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="pl" className={chakraPetch.variable} suppressHydrationWarning>
+    <html lang="pl" className={barlowCondensed.variable} suppressHydrationWarning>
       <body className="antialiased">
         <BiomimeticLiquidLayer />{children}</body>
     </html>
