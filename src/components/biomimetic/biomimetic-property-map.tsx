@@ -27,6 +27,7 @@ export type NearbyPlace = {
 };
 export type PropertyMapHandle = {
   searchNearby: (point: MapPoint) => Promise<NearbyPlace[]>;
+  searchNearest: (point: MapPoint) => Promise<MapPlace | null>;
   openPlace: (id: string) => void;
   orbit: (point: MapPoint) => void;
   getCenter: () => MapPoint;
@@ -59,6 +60,7 @@ type Props = {
   onPoint: (point: MapPoint, approximate: boolean) => void;
   onPlaceLoading: () => void;
   onPlace: (place: MapPlace) => void;
+  onLiveScan: (point: MapPoint) => void;
 };
 
 export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(function BiomimeticPropertyMap(props, ref) {
@@ -71,6 +73,10 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
     searchNearby: async (point) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
       return controls.current.searchNearby(point);
+    },
+    searchNearest: async (point) => {
+      if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
+      return controls.current.searchNearest(point);
     },
     openPlace: (id) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -128,14 +134,38 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         let routeGeneration = 0;
         let selection = 0;
         let search = 0;
+        let scanSearch = 0;
         let timer: ReturnType<typeof setTimeout> | null = null;
+        let scanTimer: ReturnType<typeof setTimeout> | null = null;
         let pointer: { id: number; x: number; y: number } | null = null;
         let suppressClickUntil = 0;
+        let suppressLiveScanUntil = 0;
 
         const cancelPress = () => {
           if (timer) clearTimeout(timer);
           timer = null;
           pointer = null;
+        };
+        const placeData = (place: google.maps.places.Place): MapPlace => {
+          const photo = place.photos?.[0];
+          return {
+            name: place.displayName || "Miejsce",
+            address: place.formattedAddress ?? null,
+            phone: place.nationalPhoneNumber ?? null,
+            website: place.websiteURI ?? null,
+            category: place.primaryTypeDisplayName ?? null,
+            rating: place.rating ?? null,
+            ratingCount: place.userRatingCount ?? null,
+            hours: place.regularOpeningHours?.weekdayDescriptions ?? [],
+            photo: photo?.getURI({ maxWidth: 800 }) ?? null,
+            photoAuthors: photo?.authorAttributions.map((author) => author.displayName) ?? [],
+            attributions: place.attributions?.flatMap((attribution) => attribution.provider ? [attribution.provider] : []) ?? [],
+            location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
+          };
+        };
+        const flyTo = (point: MapPoint) => {
+          suppressLiveScanUntil = Date.now() + 800;
+          element.flyCameraTo({ endCamera: { center: point, tilt: 60, range: 700 }, durationMillis: 650 });
         };
         const selectPoint = (point: MapPoint, approximate: boolean) => {
           selection++;
@@ -155,6 +185,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
             marker.animate([{ opacity: 0.5 }, { opacity: 1 }], { duration: 700, iterations: 3, direction: "alternate" });
           }
+          flyTo(point);
           callbacks.current.onPoint(point, approximate);
         };
         const selectCenter = () => {
@@ -177,22 +208,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             }
             if (cancelled || request !== selection) return;
             const location = place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null;
-            const photo = place.photos?.[0];
-            callbacks.current.onPlace({
-              name: place.displayName || "Miejsce",
-              address: place.formattedAddress ?? null,
-              phone: place.nationalPhoneNumber ?? null,
-              website: place.websiteURI ?? null,
-              category: place.primaryTypeDisplayName ?? null,
-              rating: place.rating ?? null,
-              ratingCount: place.userRatingCount ?? null,
-              hours: place.regularOpeningHours?.weekdayDescriptions ?? [],
-              photo: photo?.getURI({ maxWidth: 800 }) ?? null,
-              photoAuthors: photo?.authorAttributions.map((author) => author.displayName) ?? [],
-              attributions: place.attributions?.flatMap((attribution) => attribution.provider ? [attribution.provider] : []) ?? [],
-              location,
-            });
-            if (location) element.flyCameraTo({ endCamera: { center: location, tilt: 60, range: 700 }, durationMillis: 1200 });
+            if (location) flyTo(location);
+            callbacks.current.onPlace(placeData(place));
           } catch (error) {
             console.error("Nie udało się pobrać szczegółów miejsca:", error);
             if (!cancelled && request === selection) callbacks.current.onMapError("Nie udało się pobrać szczegółów miejsca. Sprawdź dostęp do Places API (New).");
@@ -248,8 +265,40 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
           }));
         };
+        const searchNearest = async (point: MapPoint) => {
+          const request = ++scanSearch;
+          const { Place } = await google.maps.importLibrary("places");
+          const { places } = await Place.searchNearby({
+            fields: [...PLACE_FIELDS, "id", "primaryType", "types"],
+            locationRestriction: { center: point, radius: 300 },
+            maxResultCount: 20,
+            language: "pl",
+          });
+          if (cancelled || request !== scanSearch) return null;
+          const nearest = places
+            .filter((place) => place.location)
+            .sort((first, second) => {
+              const distance = (place: google.maps.places.Place) => (
+                (place.location!.lat() - point.lat) ** 2 + (place.location!.lng() - point.lng) ** 2
+              );
+              return distance(first) - distance(second);
+            })[0];
+          if (!nearest) return null;
+          nearbyPlaces.set(nearest.id, nearest);
+          return placeData(nearest);
+        };
+        const scheduleLiveScan = () => {
+          if (scanTimer) clearTimeout(scanTimer);
+          scanTimer = setTimeout(() => {
+            scanTimer = null;
+            if (Date.now() < suppressLiveScanUntil) return;
+            const center = element.center;
+            if (center) callbacks.current.onLiveScan({ lat: center.lat, lng: center.lng });
+          }, 350);
+        };
         controls.current = {
           searchNearby,
+          searchNearest,
           openPlace: (id) => { void openPlace(id); },
           orbit: (point) => element.flyCameraAround({ camera: { center: point, tilt: 60, range: 700 }, durationMillis: 20000, repeatCount: 1 }),
           getCenter: () => {
@@ -337,6 +386,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         };
         element.addEventListener("gmp-click", onMapClick);
         element.addEventListener("gmp-error", onMap3DError);
+        element.addEventListener("gmp-centerchange", scheduleLiveScan);
+        element.addEventListener("idle", scheduleLiveScan);
         element.addEventListener("pointerdown", onPointerDown, true);
         window.addEventListener("pointermove", onPointerMove, true);
         window.addEventListener("pointerup", onPointerEnd);
@@ -344,10 +395,14 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         element.addEventListener("contextmenu", onContextMenu, true);
         cleanup = () => {
           cancelPress();
+          if (scanTimer) clearTimeout(scanTimer);
+          scanSearch++;
           routeGeneration++;
           routeLine?.remove();
           element.removeEventListener("gmp-click", onMapClick);
           element.removeEventListener("gmp-error", onMap3DError);
+          element.removeEventListener("gmp-centerchange", scheduleLiveScan);
+          element.removeEventListener("idle", scheduleLiveScan);
           element.removeEventListener("pointerdown", onPointerDown, true);
           window.removeEventListener("pointermove", onPointerMove, true);
           window.removeEventListener("pointerup", onPointerEnd);
@@ -359,6 +414,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           console.error("Nie udało się pobrać miejsc w pobliżu:", error);
           if (!cancelled) callbacks.current.onMapError(`Diagnostyka Places: ${errorDetail(error)}`);
         });
+        scheduleLiveScan();
       } catch (error) {
         console.error("Nie udało się załadować widoku 3D Google Maps:", error);
         if (cancelled || !containerRef.current) return;

@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { BiomimeticPropertyMap, type MapPlace, type MapPoint, type NearbyPlace, type PropertyMapHandle } from "./biomimetic-property-map";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BiomimeticPropertyMap, type MapPlace, type MapPoint, type PropertyMapHandle } from "./biomimetic-property-map";
 import type { PropertyDetailData } from "./biomimetic-property-detail";
 import { predictSuffix } from "./crystal-prediction";
 import type { GeoIntelligence } from "@/app/api/geo/intelligence/route";
-import type { RouteMode, RouteResult } from "@/app/api/geo/route/route";
 
 export interface WorkspaceProperty extends PropertyDetailData {
   priceNumeric: number;
@@ -21,19 +20,20 @@ const LENS_BUBBLES = [
   [18, 72, 0.5], [54, 94, 0.7], [126, 89, 0.5],
   [231, 98, 0.6], [291, 82, 0.5], [331, 91, 0.6],
 ] as const;
-const ROUTE_MODES: Array<{ value: RouteMode; label: string }> = [
-  { value: "DRIVE", label: "Auto" },
-  { value: "WALK", label: "Pieszo" },
-  { value: "BICYCLE", label: "Rower" },
-];
 
 type Intent = "sell" | "buy" | "area" | "unknown";
-type RouteEndpoint =
-  | { kind: "current"; label: string }
-  | { kind: "point"; label: string; point: MapPoint }
-  | { kind: "address"; label: string };
-
-const CURRENT_LOCATION: RouteEndpoint = { kind: "current", label: "Moja lokalizacja" };
+type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call";
+type RubyPayload = {
+  point?: MapPoint;
+  place?: MapPlace;
+  url?: string | null;
+  phone?: string | null;
+};
+type LensPiece = {
+  text: string;
+  action?: RubyAction;
+  payload?: RubyPayload;
+};
 
 function localIntent(text: string): Intent {
   const value = text.toLocaleLowerCase("pl");
@@ -57,12 +57,46 @@ function companyWebsite(value: string | null): string | null {
   }
 }
 
-function distanceKm(origin: MapPoint, destination: MapPoint): number {
-  const radians = Math.PI / 180;
-  const lat = (destination.lat - origin.lat) * radians;
-  const lng = (destination.lng - origin.lng) * radians;
-  const a = Math.sin(lat / 2) ** 2 + Math.cos(origin.lat * radians) * Math.cos(destination.lat * radians) * Math.sin(lng / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(Math.min(1, a)));
+function useTypewriter(pieces: LensPiece[]) {
+  const key = pieces.map((piece) => JSON.stringify({
+    action: piece.action ?? "text",
+    text: piece.text,
+    point: piece.payload?.point,
+    place: piece.payload?.place?.name,
+    url: piece.payload?.url,
+    phone: piece.payload?.phone,
+  })).join("");
+  const length = pieces.reduce((total, piece) => total + piece.text.length, 0);
+  const [typed, setTyped] = useState(0);
+
+  useEffect(() => {
+    if (!length) {
+      setTyped(0);
+      return;
+    }
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setTyped(length);
+      return;
+    }
+
+    let current = 0;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    setTyped(0);
+    const tick = () => {
+      current += 1;
+      setTyped(current);
+      if (current < length) timeout = setTimeout(tick, 12 + (current % 5));
+    };
+    timeout = setTimeout(tick, 12);
+    return () => {
+      if (timeout) clearTimeout(timeout);
+    };
+  }, [key, length]);
+
+  return {
+    typed,
+    complete: typed >= length,
+  };
 }
 
 export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
@@ -70,8 +104,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const restoreRef = useRef<HTMLButtonElement>(null);
   const bottleScrollRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<PropertyMapHandle>(null);
-  const analysisRequest = useRef(0);
-  const routeRequest = useRef(0);
+  const scanRequest = useRef(0);
   const typingTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
   const [scrollLeft, setScrollLeft] = useState(0);
@@ -85,149 +118,25 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [point, setPoint] = useState<MapPoint | null>(null);
   const [approximate, setApproximate] = useState(false);
   const [place, setPlace] = useState<MapPlace | null>(null);
-  const [placeLoading, setPlaceLoading] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [analysis, setAnalysis] = useState<GeoIntelligence | null>(null);
-  const [analysisBusy, setAnalysisBusy] = useState(false);
-  const [analysisFailed, setAnalysisFailed] = useState(false);
-  const [nearbyPlaces, setNearbyPlaces] = useState<NearbyPlace[] | null>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [routeOpen, setRouteOpen] = useState(false);
-  const [routeOrigin, setRouteOrigin] = useState<RouteEndpoint>(CURRENT_LOCATION);
-  const [routeDestination, setRouteDestination] = useState<RouteEndpoint>({ kind: "address", label: "" });
-  const [routeResult, setRouteResult] = useState<RouteResult | null>(null);
-  const [routeBusy, setRouteBusy] = useState(false);
-  const [routeMode, setRouteMode] = useState<RouteMode>("DRIVE");
-  const [routeNotice, setRouteNotice] = useState<string | null>(null);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [activeAction, setActiveAction] = useState<RubyAction | null>(null);
 
   useEffect(() => () => {
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
   }, []);
 
-  useEffect(() => {
-    if (!message || !bottleScrollRef.current) return;
-    const surface = bottleScrollRef.current;
-    surface.scrollTo({
-      top: surface.scrollHeight,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    });
-  }, [message]);
-
-  function clearRoute() {
-    routeRequest.current++;
-    mapRef.current?.clearRoute();
-    setRouteResult(null);
-    setRouteBusy(false);
-    setRouteNotice(null);
-  }
-
-  function closeRoute() {
-    clearRoute();
-    setRouteOpen(false);
-  }
-
-  function showPoint(next: MapPoint, isApproximate: boolean) {
-    analysisRequest.current++;
-    closeRoute();
-    setExpanded(false);
-    setPoint(next);
+  async function scanPoint(selected: MapPoint, isApproximate: boolean, selectedPlace: MapPlace | null = null) {
+    const request = ++scanRequest.current;
+    setPoint(selected);
     setApproximate(isApproximate);
-    setPlace(null);
-    setPlaceLoading(false);
+    setPlace(selectedPlace);
     setAnalysis(null);
-    setAnalysisBusy(false);
-    setAnalysisFailed(false);
-    setNearbyPlaces(null);
-    setPanelOpen(true);
+    setScanBusy(true);
     setMapError(null);
-  }
+    setMessage(null);
 
-  async function loadRoute(origin: RouteEndpoint, destination: RouteEndpoint, mode: RouteMode) {
-    const request = ++routeRequest.current;
-    mapRef.current?.clearRoute();
-    setRouteBusy(true);
-    setRouteResult(null);
-    setRouteNotice(null);
-    setMapError(null);
-    try {
-      if (!origin.label.trim() || !destination.label.trim()) throw new Error("Wpisz punkt początkowy i docelowy.");
-      let current: MapPoint | null = null;
-      if (origin.kind === "current" || destination.kind === "current") {
-        current = await new Promise<MapPoint | null>((resolve) => {
-          if (!navigator.geolocation) { resolve(null); return; }
-          navigator.geolocation.getCurrentPosition(
-            (position) => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
-            () => resolve(null),
-            { timeout: 10000, maximumAge: 60000 },
-          );
-        });
-        if (request !== routeRequest.current) return;
-        if (!current) {
-          if (!mapRef.current) throw new Error("Nie można ustalić lokalizacji ani środka mapy.");
-          current = mapRef.current.getCenter();
-          setRouteNotice("Lokalizacja niedostępna — użyto środka mapy.");
-        }
-      }
-      const endpoint = (value: RouteEndpoint) => value.kind === "address"
-        ? { address: value.label.trim() }
-        : { point: value.kind === "point" ? value.point : current };
-      const from = endpoint(origin);
-      const to = endpoint(destination);
-      const response = await fetch("/api/geo/route", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          origin: from.point, originAddress: from.address,
-          destination: to.point, destinationAddress: to.address, mode,
-        }),
-      });
-      if (!response.ok) throw new Error(`Trasa: HTTP ${response.status}`);
-      const result: RouteResult = await response.json();
-      if (request !== routeRequest.current) return;
-      if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-      await mapRef.current.drawRoute(result.encodedPolyline);
-      if (request === routeRequest.current) setRouteResult(result);
-    } catch (error) {
-      console.error("Nie udało się wyznaczyć trasy:", error);
-      if (request === routeRequest.current) {
-        setMapError(error instanceof Error && error.message === "Wpisz punkt początkowy i docelowy."
-          ? error.message : "Nie udało się wyznaczyć lub wyświetlić trasy. Sprawdź adres i spróbuj ponownie.");
-      }
-    } finally {
-      if (request === routeRequest.current) setRouteBusy(false);
-    }
-  }
-
-  function openRoute(selectedPlace: MapPlace) {
-    const destination: RouteEndpoint = selectedPlace.location
-      ? { kind: "point", label: selectedPlace.address ? `${selectedPlace.name}, ${selectedPlace.address}` : selectedPlace.name, point: selectedPlace.location }
-      : { kind: "address", label: selectedPlace.address || selectedPlace.name };
-    setRouteOrigin(CURRENT_LOCATION);
-    setRouteDestination(destination);
-    setRouteMode("DRIVE");
-    setExpanded(false);
-    setRouteOpen(true);
-    void loadRoute(CURRENT_LOCATION, destination, "DRIVE");
-  }
-
-  function orbit(location: MapPoint) {
-    try {
-      if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-      mapRef.current.orbit(location);
-    } catch (error) {
-      console.error("Nie udało się uruchomić przelotu:", error);
-      setMapError("Nie udało się uruchomić przelotu.");
-    }
-  }
-
-  async function analyzePoint(selected: MapPoint) {
-    const request = ++analysisRequest.current;
-    setAnalysisBusy(true);
-    setAnalysisFailed(false);
-    setAnalysis(null);
-    setNearbyPlaces(null);
-    setMapError(null);
-    const [intelligence, nearby] = await Promise.allSettled([
+    const [intelligence, nearest] = await Promise.allSettled([
       (async () => {
         const response = await fetch("/api/geo/intelligence", {
           method: "POST",
@@ -237,30 +146,93 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         if (!response.ok) throw new Error(`Analiza punktu: HTTP ${response.status}`);
         return await response.json() as GeoIntelligence;
       })(),
-      (async () => {
-        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-        return mapRef.current.searchNearby(selected);
-      })(),
+      selectedPlace
+        ? Promise.resolve(selectedPlace)
+        : mapRef.current?.searchNearest(selected) ?? Promise.reject(new Error("Mapa 3D nie jest dostępna.")),
     ]);
-    if (request !== analysisRequest.current) return;
-    const errors: string[] = [];
+    if (request !== scanRequest.current) return;
+
     if (intelligence.status === "fulfilled") setAnalysis(intelligence.value);
     else {
       console.error("Nie udało się przeanalizować punktu:", intelligence.reason);
-      errors.push("Nie udało się przeanalizować punktu.");
+      setMapError("Nie udało się odczytać parametrów terenu.");
     }
-    if (nearby.status === "fulfilled") setNearbyPlaces(nearby.value);
-    else {
-      console.error("Nie udało się pobrać miejsc w pobliżu:", nearby.reason);
-      const detail = nearby.reason instanceof Error ? nearby.reason.message : String(nearby.reason);
-      errors.push(`Diagnostyka Places: ${detail}`);
+    if (nearest.status === "fulfilled" && !selectedPlace) setPlace(nearest.value);
+    else if (nearest.status === "rejected") {
+      console.error("Nie udało się wyszukać miejsca:", nearest.reason);
+      setMapError("Nie udało się odczytać miejsca. Parametry terenu będą nadal dostępne.");
     }
-    if (errors.length) {
-      setAnalysisFailed(true);
-      setMapError(errors.join(" "));
-    }
-    setAnalysisBusy(false);
+    setScanBusy(false);
   }
+
+  function handleRubyLinkClick(action: RubyAction, payload: RubyPayload = {}) {
+    setActiveAction(action);
+    if (action === "orbit" && payload.point) {
+      try {
+        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+        mapRef.current.orbit(payload.point);
+      } catch (error) {
+        console.error("Nie udało się uruchomić przelotu:", error);
+        setMapError("Nie udało się uruchomić przelotu 360°.");
+      }
+      return;
+    }
+    console.info("Akcja ruby-bottle-link:", action, payload);
+  }
+
+  const lensPieces = useMemo<LensPiece[]>(() => {
+    if (!point && !place && !scanBusy) return message ? [{ text: message }] : [];
+    const pieces: LensPiece[] = [];
+    const selectedPoint = point ?? place?.location ?? undefined;
+    if (scanBusy && !place) pieces.push({ text: "Skanowanie geoprzestrzenne…" });
+    if (place) {
+      pieces.push({ text: place.name, action: "place", payload: { place, point: selectedPoint } }, { text: "\n" });
+      pieces.push({
+        text: [place.category || "Miejsce", place.rating != null ? `★ ${place.rating}` : null].filter(Boolean).join(" · "),
+      });
+      if (place.ratingCount != null) pieces.push({ text: ` · ${place.ratingCount} ocen` });
+      if (place.address) pieces.push({ text: `\n${place.address}` });
+    } else if (selectedPoint && !scanBusy) {
+      pieces.push({ text: `Punkt ${selectedPoint.lat.toFixed(6)}, ${selectedPoint.lng.toFixed(6)}` });
+    }
+    if (scanBusy && place) pieces.push({ text: "\nOdczyt parametrów…" });
+    if (analysis) {
+      pieces.push({ text: `\nWysokość: ${analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}` });
+      pieces.push({
+        text: `\nPogoda: ${analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}`,
+      });
+      pieces.push({
+        text: `\nPowietrze: ${analysis.airQuality ? [analysis.airQuality.aqiDisplay, analysis.airQuality.category].filter(Boolean).join(" · ") || "brak danych" : "brak danych"}`,
+      });
+      pieces.push({
+        text: `\nSłońce: ${analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}`,
+      });
+    }
+    if (place?.hours.length) pieces.push({ text: `\nDziś i w tygodniu: ${place.hours.join(" · ")}` });
+    if (mapError) pieces.push({ text: `\n${mapError}` });
+    if (selectedPoint) {
+      pieces.push({ text: "\n" });
+      pieces.push({ text: "Trasa", action: "route", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
+      pieces.push({ text: "Przelot 360°", action: "orbit", payload: { point: selectedPoint, place: place ?? undefined } }, { text: " " });
+      pieces.push({ text: "Okolica", action: "area", payload: { point: selectedPoint, place: place ?? undefined } });
+    }
+    const website = companyWebsite(place?.website ?? null);
+    if (website) pieces.push({ text: " ", }, { text: "Strona", action: "website", payload: { url: website, place: place ?? undefined } });
+    if (place?.phone) pieces.push({ text: " ", }, { text: "Zadzwoń", action: "call", payload: { phone: place.phone, place } });
+    if (approximate) pieces.push({ text: "\nOdczyt wykonano względem środka lupy." });
+    if (message) pieces.push({ text: `\n${message}` });
+    return pieces;
+  }, [analysis, approximate, mapError, message, place, point, scanBusy]);
+  const { typed, complete } = useTypewriter(lensPieces);
+
+  useEffect(() => {
+    const surface = bottleScrollRef.current;
+    if (!surface) return;
+    surface.scrollTo({
+      top: surface.scrollHeight,
+      behavior: "auto",
+    });
+  }, [typed]);
 
   const ghost = caretAtEnd ? predictSuffix(query) : "";
 
@@ -296,7 +268,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
           body: JSON.stringify({ text: query }),
           signal: AbortSignal.timeout(1500),
         });
-        if (!response.ok) throw new Error(`Intent API: ${response.status}`);
+        if (!response.ok) throw new Error(`Intent API: HTTP ${response.status}`);
         const result: { intent?: Intent } = await response.json();
         if (result.intent) intent = result.intent;
       } catch (error) {
@@ -310,162 +282,48 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
       : "Obsługa tego zapytania zostanie podłączona w kolejnym etapie.");
   }
 
+  let remaining = typed;
+  const typedPieces = lensPieces.map((piece, index) => {
+    const visible = piece.text.slice(0, Math.max(0, remaining));
+    remaining -= visible.length;
+    if (!visible) return null;
+    if (!piece.action) return <React.Fragment key={index}>{visible}</React.Fragment>;
+    return (
+      <button
+        key={index}
+        type="button"
+        className="ruby-bottle-link inline-flex items-center px-2 py-[1px] mx-0.5 rounded-[999px] align-baseline cursor-pointer transition-transform active:scale-95 text-[11px] font-medium text-[#ffffff] leading-tight"
+        onClick={() => handleRubyLinkClick(piece.action!, piece.payload)}
+      >
+        {visible}
+      </button>
+    );
+  });
+
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
       <BiomimeticPropertyMap
         ref={mapRef}
-        onMapError={(error) => { setMapError(error); setPlaceLoading(false); }}
-        onPoint={showPoint}
+        onMapError={(error) => {
+          setMapError(error);
+          if (error) setScanBusy(false);
+        }}
+        onPoint={(next, isApproximate) => { void scanPoint(next, isApproximate); }}
+        onLiveScan={(next) => { void scanPoint(next, true); }}
         onPlaceLoading={() => {
-          analysisRequest.current++;
-          closeRoute();
-          setExpanded(false);
-          setAnalysisBusy(false);
+          scanRequest.current++;
+          setPoint(null);
           setPlace(null);
+          setAnalysis(null);
+          setScanBusy(true);
+          setMessage(null);
           setMapError(null);
-          setPlaceLoading(true);
-          setPanelOpen(true);
         }}
         onPlace={(next) => {
-          setPlace(next);
-          setPlaceLoading(false);
+          const selected = next.location ?? mapRef.current?.getCenter() ?? { lat: 0, lng: 0 };
+          void scanPoint(selected, false, next);
         }}
       />
-
-      {panelOpen && <aside aria-label={routeOpen ? "Nawigacja" : place ? "Szczegóły miejsca" : "Wybrany punkt"} className="crystal-dialog fixed right-4 top-4 z-30 min-h-[90px] w-[86vw] max-w-[345px] rounded-[24px] p-3.5">
-        <button type="button" className="crystal-chip float-right px-2 py-1 text-sm" aria-label="Zamknij kartę" onClick={() => {
-          analysisRequest.current++;
-          closeRoute();
-          setPanelOpen(false);
-        }}>×</button>
-        {placeLoading && <p role="status">Ładowanie miejsca…</p>}
-        {place && <>
-          <h2 className="truncate pr-3 text-lg font-semibold">{place.name}</h2>
-          <p className="truncate text-sm">{place.category || "Miejsce"}{place.rating != null && ` · ★ ${place.rating}`}</p>
-          {!routeOpen && <div className="mt-2 flex flex-wrap gap-1.5">
-            <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => openRoute(place)}>Trasa</button>
-            <button type="button" className="crystal-chip px-2 py-1 text-xs" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Zwiń ▴" : "Więcej ▾"}</button>
-            {place.location && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => place.location && orbit(place.location)}>Przelot 360°</button>}
-          </div>}
-        </>}
-        {point && !place && !placeLoading && <>
-          <h2 className="pr-10 text-lg font-semibold">Wybrany punkt</h2>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <button type="button" className="crystal-chip px-2 py-1 text-xs" aria-expanded={expanded} onClick={() => {
-              if (!expanded && !analysisBusy && !analysis && !nearbyPlaces) void analyzePoint(point);
-              setExpanded(!expanded);
-            }}>{expanded ? "Zwiń ▴" : "Analiza punktu AI"}</button>
-            <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => orbit(point)}>Przelot 360°</button>
-          </div>
-        </>}
-        <div className={`grid transition-all duration-300 ease-out motion-reduce:transition-none ${expanded || routeOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`} inert={!expanded && !routeOpen}>
-          <div className="min-h-0 overflow-hidden">
-            <div className="mt-3 max-h-[min(300px,calc(100dvh-180px))] overflow-y-auto rounded-xl bg-white/10 p-2 shadow-lg">
-              {routeOpen && <form className="space-y-2 text-sm" onSubmit={(event) => {
-                event.preventDefault();
-                void loadRoute(routeOrigin, routeDestination, routeMode);
-              }}>
-                <div className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <label className="block text-xs">Skąd
-                      <input className="mt-1 w-full rounded-lg bg-white/90 px-2 py-1.5 text-sm text-neutral-900" value={routeOrigin.label} maxLength={500} onChange={(event) => {
-                        clearRoute();
-                        setRouteOrigin({ kind: "address", label: event.target.value });
-                      }} />
-                    </label>
-                    <label className="block text-xs">Dokąd
-                      <input className="mt-1 w-full rounded-lg bg-white/90 px-2 py-1.5 text-sm text-neutral-900" value={routeDestination.label} maxLength={500} onChange={(event) => {
-                        clearRoute();
-                        setRouteDestination({ kind: "address", label: event.target.value });
-                      }} />
-                    </label>
-                  </div>
-                  <button type="button" className="crystal-chip px-2 py-2" aria-label="Zamień kierunek trasy" onClick={() => {
-                    setRouteOrigin(routeDestination);
-                    setRouteDestination(routeOrigin);
-                    void loadRoute(routeDestination, routeOrigin, routeMode);
-                  }}>⇅</button>
-                </div>
-                <button type="button" className="text-xs underline" onClick={() => {
-                  const currentIsDestination = routeDestination.kind === "current";
-                  if (currentIsDestination) setRouteDestination(CURRENT_LOCATION);
-                  else setRouteOrigin(CURRENT_LOCATION);
-                  void loadRoute(currentIsDestination ? routeOrigin : CURRENT_LOCATION, currentIsDestination ? CURRENT_LOCATION : routeDestination, routeMode);
-                }}>Użyj mojej lokalizacji</button>
-                <div className="flex flex-wrap gap-1">
-                  {ROUTE_MODES.map((mode) => <button key={mode.value} type="button"
-                    className={`crystal-chip px-2 py-1 text-xs ${routeMode === mode.value ? "ring-1 ring-white" : ""}`}
-                    aria-pressed={routeMode === mode.value}
-                    onClick={() => { setRouteMode(mode.value); void loadRoute(routeOrigin, routeDestination, mode.value); }}
-                  >{mode.label}</button>)}
-                  <button type="submit" className="crystal-chip px-2 py-1 text-xs">Wyznacz</button>
-                </div>
-                {routeNotice && <p className="text-xs" role="status">{routeNotice}</p>}
-                {routeBusy && <p role="status">Wyznaczanie trasy…</p>}
-                {routeResult && <p className="font-semibold">{Math.max(1, Math.round(routeResult.durationSeconds / 60))} min ({(routeResult.distanceMeters / 1000).toLocaleString("pl-PL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km)</p>}
-                <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => { closeRoute(); setMapError(null); }}>Zamknij trasę</button>
-              </form>}
-              {!routeOpen && place && <div className="space-y-2 text-sm">
-                {point && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => {
-                  setPlace(null);
-                  setExpanded(true);
-                  setMapError(null);
-                }}>← Wróć do punktu</button>}
-                {place.photo && <div>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={place.photo} alt={place.name} className="h-36 w-full rounded-xl object-cover" />
-                  {place.photoAuthors.length > 0 && <p className="text-xs">Zdjęcie: {place.photoAuthors.join(", ")}</p>}
-                </div>}
-                {place.ratingCount != null && <p>{place.ratingCount} ocen</p>}
-                {place.address && <p>{place.address}</p>}
-                {place.hours.length > 0 && <div className="text-xs"><h3 className="font-semibold">Godziny otwarcia</h3>{place.hours.map((line) => <p key={line}>{line}</p>)}</div>}
-                <div className="flex flex-wrap gap-2">
-                  {place.phone && <a className="crystal-chip px-2 py-1 text-xs" href={`tel:${place.phone.replace(/[^\d+]/g, "")}`}>{place.phone}</a>}
-                  {companyWebsite(place.website) && <a className="crystal-chip px-2 py-1 text-xs" href={companyWebsite(place.website) ?? undefined} target="_blank" rel="noopener noreferrer">Strona firmy</a>}
-                </div>
-                {place.attributions.length > 0 && <p className="text-xs">Dane: {place.attributions.join(", ")}</p>}
-                <p className="text-xs">Dane miejsc: Google Maps</p>
-              </div>}
-              {!routeOpen && point && !place && <div className="space-y-2 text-sm">
-                <p>{point.lat.toFixed(6)}, {point.lng.toFixed(6)}</p>
-                {approximate && <p className="text-xs">Wybrano środek mapy, ponieważ dokładne współrzędne przytrzymania nie są dostępne.</p>}
-                {analysisBusy && <p role="status">Analizowanie…</p>}
-                {analysisFailed && !analysisBusy && <button type="button" className="crystal-chip px-2 py-1 text-xs" onClick={() => void analyzePoint(point)}>Ponów analizę</button>}
-                {analysis && <div className="space-y-1">
-                  <p>Wysokość: {analysis.elevation != null ? `${analysis.elevation.toFixed(0)} m n.p.m.` : "brak danych"}</p>
-                  <p>Pogoda: {analysis.weather ? [analysis.weather.temperature != null ? `${analysis.weather.temperature}°C` : null, analysis.weather.conditions].filter(Boolean).join(", ") || "brak danych" : "brak danych"}</p>
-                  <p>Powietrze: {analysis.airQuality ? [analysis.airQuality.aqiDisplay, analysis.airQuality.category].filter(Boolean).join(" · ") || "brak danych" : "brak danych"}</p>
-                  <p>Słońce: {analysis.solar?.maxSunshineHoursPerYear != null ? `${Math.round(analysis.solar.maxSunshineHoursPerYear)} godz./rok` : "brak danych"}</p>
-                </div>}
-                {nearbyPlaces && <section>
-                  <h3 className="font-semibold">Miejsca w promieniu 2 km</h3>
-                  {nearbyPlaces.length ? <ul className="mt-2 space-y-2">
-                    {nearbyPlaces.map((nearbyPlace) => <li key={nearbyPlace.id}>
-                      <button type="button" className="crystal-chip w-full px-3 py-2 text-left text-sm" onClick={() => {
-                        try {
-                          if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
-                          mapRef.current.openPlace(nearbyPlace.id);
-                        } catch (error) {
-                          console.error("Nie udało się otworzyć miejsca:", error);
-                          setMapError("Nie udało się otworzyć miejsca.");
-                        }
-                      }}>
-                        {nearbyPlace.name} · {nearbyPlace.category || "Miejsce"}{nearbyPlace.rating != null && ` · ★ ${nearbyPlace.rating}`}
-                        {nearbyPlace.location && ` · ${distanceKm(point, nearbyPlace.location).toLocaleString("pl-PL", { maximumFractionDigits: 1 })} km w linii prostej`}
-                      </button>
-                    </li>)}
-                  </ul> : <p className="mt-1">Nie znaleziono miejsc w pobliżu.</p>}
-                  <p className="mt-2 text-xs">Dane miejsc: Google Maps</p>
-                </section>}
-              </div>}
-            </div>
-          </div>
-        </div>
-        {mapError && <p role="alert" className="mt-3 text-sm">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
-      </aside>}
-      {minimized && !panelOpen && mapError && <div className="crystal-dialog fixed left-3 top-3 z-30 max-w-sm p-4 text-sm" role="alert">
-        {mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button>
-      </div>}
 
       {minimized ? (
         <div className="pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2">
@@ -476,7 +334,10 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         </div>
       ) : (
         <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
-          <div className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.35] font-medium">
+          <div
+            className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.35] font-medium"
+            data-active-ruby-action={activeAction ?? undefined}
+          >
             <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" opacity="0.45" preserveAspectRatio="none" viewBox="0 0 345 108">
               {LENS_BUBBLES.map(([x, y, radius]) => <g key={`${x}-${y}`}>
                 <circle cx={x} cy={y} r={radius} fill="rgba(3, 18, 2, 0.12)" stroke="rgba(2, 24, 2, 0.72)" strokeWidth="0.35" />
@@ -488,28 +349,53 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
               requestAnimationFrame(() => restoreRef.current?.focus());
             }} aria-label="Minimalizuj okno AI" className="absolute right-0 top-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white">−</button>
             <div className="bottle-scroll-curvature-mask relative z-10 h-full w-full">
-              <div ref={bottleScrollRef} className="bottle-scroll-surface flex h-full w-full flex-col items-start justify-start overflow-y-auto overscroll-contain px-[8px] pt-[5px]">
-                <div className="w-full shrink-0">
-                <form id="bottle-ai-form" className="w-full" onSubmit={submitQuery}>
-                  <div className="relative min-w-0 overflow-hidden">
-                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-0">
-                      <div style={{ transform: `translateX(-${scrollLeft}px)` }}><span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(0, caretPosition)}</span>{typing && <span className="bottle-laser-spark" />}<span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(caretPosition)}</span><span className="opacity-60">{ghost}</span></div>
-                    </div>
-                    <input ref={inputRef} aria-label="Zapytaj AI o nieruchomość" autoComplete="off" maxLength={1000} value={query} onChange={(event) => { setQuery(event.target.value); setCaretAtEnd(event.target.selectionStart === event.target.value.length); setCaretPosition(event.target.selectionStart ?? event.target.value.length); markTyping(); }} onSelect={(event) => { setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length); setCaretPosition(event.currentTarget.selectionStart ?? event.currentTarget.value.length); }} onBlur={() => setTyping(false)} onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)} onKeyDown={(event) => {
-                      if (ghost && (event.key === "Tab" || event.key === "ArrowRight")) {
-                        event.preventDefault();
-                        setText(`${query}${ghost} `);
-                      }
-                    }} placeholder="Jak możemy Ci pomóc?" className="relative w-full bg-transparent py-0 text-inherit outline-none" />
-                  </div>
-                </form>
-                {mapError && !panelOpen && <p role="alert" className="mt-2">{mapError} <button type="button" className="underline" onClick={() => setMapError(null)}>Zamknij</button></p>}
-                {busy && <p role="status" className="mt-2">Przetwarzanie…<span aria-hidden="true" className="bottle-laser-spark" /></p>}
-                {message && <p role="status" className="mt-2">{message} <button type="button" className="underline" onClick={() => setMessage(null)}>Zamknij</button></p>}
-                </div>
+              <div ref={bottleScrollRef} className="bottle-scroll-surface h-full w-full overflow-y-auto overscroll-contain whitespace-pre-wrap px-[8px] pb-[25px] pt-[5px] pr-6">
+                {typedPieces}
+                <span aria-hidden="true" className="bottle-laser-spark" />
               </div>
             </div>
-            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">{busy ? "…" : "Go"}</button>
+            <form id="bottle-ai-form" className="absolute bottom-0 left-[8px] right-7 z-20" onSubmit={submitQuery}>
+              <div className="relative min-w-0 overflow-hidden">
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre py-0">
+                  <div style={{ transform: `translateX(-${scrollLeft}px)` }}>
+                    <span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(0, caretPosition)}</span>
+                    {typing && <span className="bottle-laser-spark" />}
+                    <span className="text-transparent" style={{ textShadow: "none" }}>{query.slice(caretPosition)}</span>
+                    <span className="opacity-60">{ghost}</span>
+                  </div>
+                </div>
+                <input
+                  ref={inputRef}
+                  aria-label="Zapytaj AI o nieruchomość"
+                  autoComplete="off"
+                  maxLength={1000}
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setCaretAtEnd(event.target.selectionStart === event.target.value.length);
+                    setCaretPosition(event.target.selectionStart ?? event.target.value.length);
+                    markTyping();
+                  }}
+                  onSelect={(event) => {
+                    setCaretAtEnd(event.currentTarget.selectionStart === event.currentTarget.value.length && event.currentTarget.selectionEnd === event.currentTarget.value.length);
+                    setCaretPosition(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
+                  }}
+                  onBlur={() => setTyping(false)}
+                  onScroll={(event) => setScrollLeft(event.currentTarget.scrollLeft)}
+                  onKeyDown={(event) => {
+                    if (ghost && (event.key === "Tab" || event.key === "ArrowRight")) {
+                      event.preventDefault();
+                      setText(`${query}${ghost} `);
+                    }
+                  }}
+                  placeholder={complete ? "Jak możemy Ci pomóc?" : "Skanowanie…"}
+                  className="relative w-full bg-transparent py-0 text-inherit outline-none"
+                />
+              </div>
+            </form>
+            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">
+              {busy ? "…" : "Go"}
+            </button>
           </div>
         </div>
       )}
