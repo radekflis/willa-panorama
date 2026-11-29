@@ -28,7 +28,7 @@ export type ScienceSources = z.infer<typeof scienceSourcesSchema>;
 async function fetchJson(url: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(url, {
     cache: "no-store",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(2_500)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(1_500)]),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();

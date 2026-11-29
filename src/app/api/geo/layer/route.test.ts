@@ -21,7 +21,7 @@ test("warstwa używa przekazanych źródeł, czyści markdown i odrzuca błędne
     const body = JSON.parse(String(init?.body));
     const facts = JSON.parse(body.contents[0].parts[0].text);
     assert.equal(facts.sources.macrostrat[0].lith, "sandstone");
-    assert.equal(body.generationConfig.maxOutputTokens, 4096);
+    assert.equal(body.generationConfig.maxOutputTokens, 1500);
     return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: `\`\`\`json\n${generated}\n\`\`\`` }] } }] });
   };
   const body = {

@@ -14,7 +14,7 @@ przytrzymanie lub prawy przycisk myszy wybiera przybliżony środek mapy.
 Z karty można przeanalizować punkt i wyszukać miejsca w promieniu 2 km.
 Karta miejsca umożliwia rozwinięcie szczegółów i wyznaczenie trasy na mapie.
 Centralne okno AI można zminimalizować i przywrócić przyciskiem u dołu ekranu.
-Obsługa zapytań w oknie AI zostanie podłączona w kolejnym etapie.
+Zapytanie w oknie AI otwiera warstwę dla wybranego punktu lub środka mapy.
 Widok 3D oraz Street View zależą od dostępności danych Google w danej
 lokalizacji. Korzystanie z tych usług może generować opłaty.
 

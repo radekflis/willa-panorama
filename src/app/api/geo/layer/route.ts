@@ -4,7 +4,7 @@ import { collectScienceSources, scienceSourcesSchema } from "@/lib/geo-science";
 import { geoLayerSchema } from "@/lib/geo-layer";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const bodySchema = z.object({
   lat: z.number().finite().min(-90).max(90),
@@ -20,7 +20,7 @@ const bodySchema = z.object({
 const prompt = `Jesteś Zderzaczem Super-Sumy Asertywnej. Skonfrontuj wewnętrznie Geologa-Sceptyka z Poszukiwaczem Anomalii i wygeneruj analityczną warstwę po polsku, odpowiadającą tematowi i ścieżce zainteresowań.
 Zwróć wyłącznie JSON o strukturze:
 {"title":"...", "category":"...", "confidenceScore":0, "confidenceLabel":"...", "executiveVerdict":"...", "metrics":[{"label":"...","value":"...","accent":"emerald|amber|rose|cyan"}], "hotspots":[{"name":"...","detail":"...","lat":0,"lng":0}], "deepDiveLinks":[{"label":"...","topic":"..."}], "externalSources":[{"label":"...","url":"https://..."}]}.
-ExecutiveVerdict ma zawierać 2–3 konkretne zdania. Podaj metryki tylko na podstawie danych, z jednostkami i okresem. NASA POWER to historyczne dzienne szacunki dla komórki siatki, a formacje Macrostrat mogą pochodzić z map o różnej skali. Brak danych nie dowodzi braku zjawiska. Nie wymyślaj złóż, koncesji, nazw, współrzędnych, pomiarów ani źródeł. Hotspoty i linki zewnętrzne podawaj wyłącznie gdy są wiarygodnie znane; w przeciwnym razie użyj pustych tablic. Proponuj dalsze tematy w deepDiveLinks. ConfidenceScore to ocena pewności wniosku, nie prawdopodobieństwo występowania złoża; wyjaśnij jej ograniczenia w confidenceLabel i werdykcie. Nie sugeruj precyzji wykraczającej poza dostępne dane.`;
+ExecutiveVerdict ma zawierać zwięzły, ostry werdykt w 3–4 zdaniach. Podaj 3–4 dalsze tematy w deepDiveLinks jako obiekty label i topic (interfejs pokaże je jako rubinowe linki), bez wstawiania znaczników linków do tekstu JSON. Pozostałe pola zachowaj zwięzłe. Podaj metryki tylko na podstawie danych, z jednostkami i okresem. NASA POWER to historyczne dzienne szacunki dla komórki siatki, a formacje Macrostrat mogą pochodzić z map o różnej skali. Brak danych nie dowodzi braku zjawiska. Nie wymyślaj złóż, koncesji, nazw, współrzędnych, pomiarów ani źródeł. Hotspoty i linki zewnętrzne podawaj wyłącznie gdy są wiarygodnie znane; w przeciwnym razie użyj pustych tablic. ConfidenceScore to ocena pewności wniosku, nie prawdopodobieństwo występowania złoża; wyjaśnij jej ograniczenia w confidenceLabel i werdykcie. Nie sugeruj precyzji wykraczającej poza dostępne dane.`;
 
 export async function POST(request: Request) {
   let input: unknown;
@@ -45,9 +45,9 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: prompt }] },
           contents: [{ parts: [{ text: JSON.stringify({ lat, lng, range, topic, parentLayerTitle, intentTrail, sources }) }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 4096, responseMimeType: "application/json" },
+          generationConfig: { temperature: 0.7, maxOutputTokens: 1500, responseMimeType: "application/json" },
         }),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(22_000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]),
       },
     );
     if (!response.ok) throw new Error(`Gemini: HTTP ${response.status}`);

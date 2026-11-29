@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fetchMacrostrat, fetchNasa, type ScienceSources } from "@/lib/geo-science";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 export type GeoVerdictScale = "MACRO" | "REGIONAL" | "LOCAL" | "MICRO";
 export type GeoVerdict = {
@@ -122,7 +122,7 @@ const SYSTEM_PROMPT = [
   "Łącz dostępne fakty o obiekcie, aktualnej pogodzie i wietrze z kontekstem pobliskich obiektów Wikipedii. Nie wymyślaj połączeń drogowych, natężenia ruchu, granic działek ani skutków; wnioski przedstawiaj ostrożnie. Pomijaj niedostępne dane i nie traktuj ich braku jako dowodu nieobecności obiektu.",
   "Dla surgeScore SURGE podaj gęsty konkret o jednym miejscu; dla SCAN dopasuj syntezę do skali.",
   "Jeśli intentTrail nie jest pusty, wyraźnie sprofiluj odczyt i dobór nowych linków pod zapisane zainteresowania. Jeśli przekazano customQuestion, odpowiedz na nie.",
-  "Napisz po polsku 4–6 treściwych zdań i wpleć w nie 5–7 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]], [[Etykieta|ask|Konkretne pytanie]] albo [[Etykieta|layer|Temat warstwy i kontekst]]. Dodaj co najmniej jeden link layer dopasowany do dostępnych danych lub zainteresowań, np. [[Potencjał miedzi i litologia|layer|Litologia, formacje skalne i potencjał złóż miedzi/minerałów]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
+  "Napisz po polsku zwięzły, ostry werdykt w 3–4 zdaniach i wpleć w nie 3–4 rubinowe linki w formacie [[Etykieta|layer|Temat warstwy i kontekst]], dopasowane do dostępnych danych i zainteresowań, np. [[Potencjał miedzi i litologia|layer|Litologia, formacje skalne i potencjał złóż miedzi/minerałów]].",
   "Uwzględnij poziomy geokodowania, nearestPlace i intelligence, jeżeli są dostępne. Nigdy nie pokazuj współrzędnych GPS ani technicznych opisów punktu, skali lub kamery, ani zdań w rodzaju „Punkt otacza obszar Wybrany makroregion”.",
 ].join(" ");
 
@@ -130,7 +130,7 @@ async function sourceJson<T>(name: string, url: string, signal: AbortSignal, ini
   const response = await fetch(url, {
     ...init,
     cache: "no-store",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(2_500)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(1_500)]),
   });
   if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
   return response.json() as Promise<T>;
@@ -221,7 +221,7 @@ function geographicLevels(results: GeocodeResult[]): GeographicLevel[] {
 async function reverseGeocode(lat: number, lng: number, key: string, signal: AbortSignal): Promise<ReversePlace> {
   const response = await fetch(
     `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&language=pl&key=${encodeURIComponent(key)}`,
-    { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(3_000)]) },
+    { cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(1_500)]) },
   );
   if (!response.ok) throw new Error(`Geocoding: HTTP ${response.status}`);
   const data: { status?: string; results?: GeocodeResult[] } = await response.json();
@@ -290,6 +290,7 @@ async function generateRichText(
     intelligence: body.intelligence ?? null,
     sources,
   };
+  const geminiSignal = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
   const requestGemini = (model: string) => fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
@@ -298,15 +299,15 @@ async function generateRichText(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [{ parts: [{ text: JSON.stringify(facts) }] }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
+        generationConfig: { temperature: 0.7, maxOutputTokens: 1500 },
       }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(22_000)]),
+      signal: geminiSignal,
     },
   );
   let response = await requestGemini("gemini-3.8-flash");
   if (response.status === 503) {
     await response.body?.cancel();
-    await delay(800, undefined, { signal });
+    await delay(800, undefined, { signal: geminiSignal });
     response = await requestGemini("gemini-3.8-flash");
     if (response.status === 503) {
       await response.body?.cancel();
@@ -315,7 +316,7 @@ async function generateRichText(
   }
   const responseText = await response.text();
   const keyTail = apiKey ? apiKey.slice(-4) : "BRAK";
-  let data: { error?: { message?: string }; candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> } | null;
+  let data: { error?: { message?: string }; candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }> } | null;
   try {
     data = JSON.parse(responseText);
   } catch (error) {
@@ -323,6 +324,8 @@ async function generateRichText(
     throw new Error(`Błąd Gemini (${response.status}): błąd parsowania JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (response.status !== 200) throw new Error(`Błąd Gemini (${response.status}) [klucz ...${keyTail}]: ${data?.error?.message ?? responseText}`);
+  const finishReason = data?.candidates?.[0]?.finishReason;
+  if (finishReason && finishReason !== "STOP") throw new Error(`Gemini: niepełna odpowiedź (${finishReason}).`);
   const raw = data?.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
   if (!raw) throw new Error(`Błąd Gemini (${response.status}): API nie zwróciło odczytu.`);
   return { entityName: "", richText: raw };
@@ -388,7 +391,9 @@ export async function POST(request: Request) {
     } satisfies GeoVerdict);
   } catch (error) {
     console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
-    const message = (error instanceof Error ? error.message : String(error)).trim() || "Nie udało się uzyskać odpowiedzi Gemini.";
+    const message = error instanceof Error && error.name === "TimeoutError"
+      ? "Odpowiedź Gemini trwała zbyt długo. Spróbuj ponownie."
+      : (error instanceof Error ? error.message : String(error)).trim() || "Nie udało się uzyskać odpowiedzi Gemini.";
     return NextResponse.json({ scale, entityName: "", richText: message, source: "fallback" } satisfies GeoVerdict);
   }
 }

@@ -36,6 +36,7 @@ export type PropertyMapHandle = {
   openPlace: (id: string) => void;
   orbit: (point: MapPoint) => void;
   getCenter: () => MapPoint;
+  getScanTarget: () => MapScanTarget;
   drawRoute: (encodedPolyline: string) => Promise<void>;
   clearRoute: () => void;
 };
@@ -98,6 +99,10 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
     getCenter: () => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
       return controls.current.getCenter();
+    },
+    getScanTarget: () => {
+      if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
+      return controls.current.getScanTarget();
     },
     drawRoute: async (encodedPolyline) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -353,6 +358,11 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             const center = element.center;
             if (!center) throw new Error("Nie udało się ustalić środka mapy.");
             return { lat: center.lat, lng: center.lng };
+          },
+          getScanTarget: () => {
+            const center = element.center;
+            if (!center) throw new Error("Nie udało się ustalić środka mapy.");
+            return { lat: center.lat, lng: center.lng, range: cameraRange(), surgeScore: "SCAN" };
           },
           drawRoute: async (encodedPolyline) => {
             const generation = ++routeGeneration;

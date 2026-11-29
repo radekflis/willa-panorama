@@ -30,7 +30,6 @@ const LENS_BUBBLES = [
   [231, 98, 0.6], [291, 82, 0.5], [331, 91, 0.6],
 ] as const;
 
-type Intent = "sell" | "buy" | "area" | "unknown";
 type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call" | "fly" | "ask" | "layer";
 type RubyPayload = {
   point?: MapPoint;
@@ -59,14 +58,6 @@ function verdictCacheKey(target: MapScanTarget, intentTrail: string[]): string {
     : target.range >= 15_000 ? "REGIONAL"
       : target.range >= 1_500 ? "LOCAL" : "MICRO";
   return `${target.lat}_${target.lng}_${target.range}_${scale}_${JSON.stringify(intentTrail)}`;
-}
-
-function localIntent(text: string): Intent {
-  const value = text.toLocaleLowerCase("pl");
-  if (/sprzeda|sprzedaj|sprzedam/.test(value)) return "sell";
-  if (/kup|szukam/.test(value)) return "buy";
-  if (/okolic|otoczeni/.test(value)) return "area";
-  return "unknown";
 }
 
 function companyWebsite(value: string | null): string | null {
@@ -172,7 +163,6 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [message, setMessage] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [point, setPoint] = useState<MapPoint | null>(null);
   const [selectedTarget, setSelectedTarget] = useState<MapScanTarget | null>(null);
   const [approximate, setApproximate] = useState(false);
@@ -209,7 +199,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     layerRequest.current?.abort();
     const controller = new AbortController();
     layerRequest.current = controller;
-    const sources = parent?.sources ?? verdict?.scienceSources;
+    const sources = parent ? parent.sources : target === selectedTarget ? verdict?.scienceSources : undefined;
     if (!parent) setLayers([]);
     setLayerOpen(true);
     setLayerBusy(true);
@@ -559,32 +549,20 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     });
   }
 
-  async function submitQuery(event: React.FormEvent) {
+  function submitQuery(event: React.FormEvent) {
     event.preventDefault();
-    if (!query.trim() || busy) return;
+    const topic = query.trim();
+    if (!topic) return;
     setMessage(null);
-    let intent = localIntent(query);
-    if (intent === "unknown") {
-      setBusy(true);
-      try {
-        const response = await fetch("/api/ai/intent", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: query }),
-          signal: AbortSignal.timeout(1500),
-        });
-        if (!response.ok) throw new Error(`Intent API: HTTP ${response.status}`);
-        const result: { intent?: Intent } = await response.json();
-        if (result.intent) intent = result.intent;
-      } catch (error) {
-        console.warn("Interpretacja AI niedostępna, użyto lokalnej:", error);
-      } finally {
-        setBusy(false);
-      }
+    try {
+      const target = selectedTarget ?? mapRef.current?.getScanTarget();
+      if (!target) throw new Error("Mapa 3D nie jest dostępna.");
+      setMapError(null);
+      void openLayer(topic, target, intentTrailRef.current);
+    } catch (error) {
+      console.error("Nie udało się ustalić punktu dla warstwy:", error);
+      setMapError(error instanceof Error ? error.message : "Nie udało się ustalić punktu na mapie.");
     }
-    setMessage(intent === "unknown"
-      ? "Nie rozpoznano intencji. Napisz, czy chcesz sprzedać, kupić lub sprawdzić okolicę."
-      : "Obsługa tego zapytania zostanie podłączona w kolejnym etapie.");
   }
 
   let remaining = typed;
@@ -619,6 +597,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
           scanRequest.current++;
           cancelVerdict();
           setPoint(null);
+          setSelectedTarget(null);
           setPlace(null);
           setAnalysis(null);
           setVerdict(null);
@@ -796,8 +775,8 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
                 />
               </div>
             </form>
-            <button type="submit" form="bottle-ai-form" disabled={busy || !query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">
-              {busy ? "…" : "Go"}
+            <button type="submit" form="bottle-ai-form" disabled={!query.trim()} className="absolute bottom-0 right-0 z-20 px-2 py-1.5 focus-visible:outline-2 focus-visible:outline-white disabled:opacity-50">
+              Go
             </button>
           </div>
         </div>
