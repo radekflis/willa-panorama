@@ -6,17 +6,21 @@ import { geoLayerSchema } from "@/lib/geo-layer";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-function diagnosticLayer(topic: string, detail: string) {
+function diagnosticLayer(topic: string, detail: string, center: { lat: number; lng: number }) {
+  const title = topic.trim().split(/\s+/u).slice(0, 5).join(" ") || "Warstwa diagnostyczna";
   return {
-    title: `Warstwa: ${topic.slice(0, 180)}`,
-    category: "Warstwa diagnostyczna",
+    title,
     confidenceScore: 0,
-    confidenceLabel: "Brak zweryfikowanej analizy; wynik nie jest oceną terenu.",
-    executiveVerdict: `Nie udało się wygenerować pełnej analizy warstwy. Diagnostyka: ${detail.slice(0, 500)}`,
-    metrics: [],
-    hotspots: [],
-    deepDiveLinks: [],
-    externalSources: [],
+    zones: [],
+    corridors: [],
+    markers: [{
+      id: "layer-diagnostic",
+      name: "Warstwa niedostępna",
+      category: "Anomalia Zderzacza" as const,
+      lat: center.lat,
+      lng: center.lng,
+      detail: `Nie udało się wygenerować geometrii: ${detail.slice(0, 350)}`,
+    }],
   };
 }
 
@@ -31,10 +35,9 @@ const bodySchema = z.object({
   nasa: scienceSourcesSchema.shape.nasa.optional(),
 });
 
-const prompt = `Jesteś Zderzaczem Super-Sumy Asertywnej. Skonfrontuj wewnętrznie Geologa-Sceptyka z Poszukiwaczem Anomalii i wygeneruj analityczną warstwę po polsku, odpowiadającą tematowi i ścieżce zainteresowań.
-Zwróć wyłącznie JSON o strukturze:
-{"title":"...", "category":"...", "confidenceScore":0, "confidenceLabel":"...", "executiveVerdict":"...", "metrics":[{"label":"...","value":"...","accent":"emerald|amber|rose|cyan"}], "hotspots":[{"name":"...","detail":"...","lat":0,"lng":0}], "deepDiveLinks":[{"label":"...","topic":"..."}], "externalSources":[{"label":"...","url":"https://..."}]}.
-ExecutiveVerdict ma zawierać zwięzły, ostry werdykt w 3–4 zdaniach. Podaj 3–4 dalsze tematy w deepDiveLinks jako obiekty label i topic (interfejs pokaże je jako rubinowe linki), bez wstawiania znaczników linków do tekstu JSON. Pozostałe pola zachowaj zwięzłe. Podaj metryki tylko na podstawie danych, z jednostkami i okresem. NASA POWER to historyczne dzienne szacunki dla komórki siatki, a formacje Macrostrat mogą pochodzić z map o różnej skali. Brak danych nie dowodzi braku zjawiska. Nie wymyślaj złóż, koncesji, nazw, współrzędnych, pomiarów ani źródeł. Hotspoty i linki zewnętrzne podawaj wyłącznie gdy są wiarygodnie znane; w przeciwnym razie użyj pustych tablic. ConfidenceScore to ocena pewności wniosku, nie prawdopodobieństwo występowania złoża; wyjaśnij jej ograniczenia w confidenceLabel i werdykcie. Nie sugeruj precyzji wykraczającej poza dostępne dane.`;
+const prompt = `Jesteś Zderzaczem geograficznym. Wygeneruj geometrię do narysowania na mapie 3D, odpowiadającą tematowi, współrzędnym, skali i ścieżce zainteresowań.
+Zwróć wyłącznie czysty JSON: {"title":"max 5 słów","confidenceScore":0,"zones":[{"id":"...","name":"...","type":"mine|deposit|probability","probability":0,"color":"#ef4444|#f59e0b|#10b981|#06b6d4","center":{"lat":0,"lng":0},"radiusKm":1,"summary":"...","externalUrl":"https://...","nextLayerTopic":"..."}],"corridors":[{"name":"...","color":"#ef4444|#f59e0b|#10b981|#06b6d4","points":[{"lat":0,"lng":0},{"lat":0,"lng":0}]}],"markers":[{"id":"...","name":"...","category":"Kopalnia|Złoże|Anomalia Zderzacza","lat":0,"lng":0,"probability":0,"detail":"...","externalUrl":"https://...","externalLabel":"...","nextLayerTopic":"..."}]}.
+Podaj 2–4 strefy, 1–2 korytarze i 3–6 punktów w granicach widocznego/tematycznego regionu. Trzymaj się współrzędnych wejściowych, zakresu i wiarygodnych źródeł. Nie wymyślaj działających kopalń, złóż, koncesji ani precyzyjnych pomiarów. Gdy geologia nie potwierdza zasobu, użyj type probability, nazwij wynik hipotezą i opisz niepewność; probability oznacza ocenę modelu, nie pomiar. Nie podawaj linków, których wiarygodności nie znasz; pola externalUrl i nextLayerTopic można pominąć. Makrostrat może odzwierciedlać mapy różnych skal, a NASA POWER zawiera historyczne estymacje siatkowe, nie aktualne pomiary. Kolory wybieraj wyłącznie z dozwolonej palety. Każda strefa ma być konkretnym obszarem, nie całym kontynentem.`;
 
 export async function POST(request: Request) {
   let input: unknown;
@@ -46,7 +49,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(input);
   if (!parsed.success) return NextResponse.json({ error: "Nieprawidłowe dane warstwy." }, { status: 400 });
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return NextResponse.json(diagnosticLayer(parsed.data.topic, "Brak klucza GEMINI_API_KEY na serwerze."));
+  if (!apiKey) return NextResponse.json(diagnosticLayer(parsed.data.topic, "Brak klucza GEMINI_API_KEY na serwerze.", parsed.data));
 
   const { lat, lng, range, topic, parentLayerTitle, intentTrail, macrostrat, nasa } = parsed.data;
   try {
@@ -81,11 +84,11 @@ export async function POST(request: Request) {
     } catch (error) {
       const detail = error instanceof Error ? error.message : "Odpowiedź modelu nie jest poprawnym JSON-em warstwy.";
       console.error("Nie udało się sparsować JSON warstwy:", error);
-      return NextResponse.json(diagnosticLayer(topic, detail));
+      return NextResponse.json(diagnosticLayer(topic, detail, { lat, lng }));
     }
   } catch (error) {
     console.error("Nie udało się wygenerować warstwy:", error);
     const detail = error instanceof Error ? error.message : "Nieznany błąd generowania.";
-    return NextResponse.json(diagnosticLayer(topic, detail));
+    return NextResponse.json(diagnosticLayer(topic, detail, { lat, lng }));
   }
 }

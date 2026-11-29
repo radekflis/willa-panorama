@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { setOptions } from "@googlemaps/js-api-loader";
+import type { GeoLayer, GeoLayerMarker } from "@/lib/geo-layer";
 
 export type MapPoint = { lat: number; lng: number };
 export type MapScanTarget = MapPoint & {
@@ -39,6 +40,8 @@ export type PropertyMapHandle = {
   getScanTarget: () => MapScanTarget;
   drawRoute: (encodedPolyline: string) => Promise<void>;
   clearRoute: () => void;
+  drawGeoLayer: (layer: GeoLayer) => void;
+  clearGeoLayer: () => void;
 };
 
 const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
@@ -67,6 +70,7 @@ type Props = {
   onPlaceLoading: () => void;
   onPlace: (place: MapPlace, target: MapScanTarget) => void;
   onLiveScan: (point: MapScanTarget) => void;
+  onLayerMarker: (marker: GeoLayerMarker) => void;
 };
 
 export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(function BiomimeticPropertyMap(props, ref) {
@@ -84,9 +88,9 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
       return controls.current.searchNearest(point);
     },
-    flyToPoint: (point) => {
+    flyToPoint: (point, range) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
-      controls.current.flyToPoint(point);
+      controls.current.flyToPoint(point, range);
     },
     openPlace: (id) => {
       if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
@@ -109,6 +113,11 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
       await controls.current.drawRoute(encodedPolyline);
     },
     clearRoute: () => controls.current?.clearRoute(),
+    drawGeoLayer: (layer) => {
+      if (!controls.current) throw new Error("Mapa 3D nie jest dostępna.");
+      controls.current.drawGeoLayer(layer);
+    },
+    clearGeoLayer: () => controls.current?.clearGeoLayer(),
   }), []);
 
   useEffect(() => {
@@ -128,7 +137,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           setOptions({ key: apiKey, v: "beta", language: "pl", region: "PL" });
           loaderConfigured = true;
         }
-        const { Map3DElement, MapMode, Marker3DInteractiveElement, Polyline3DElement } = await google.maps.importLibrary("maps3d");
+        const { Map3DElement, MapMode, Marker3DInteractiveElement, Polygon3DElement, Polyline3DElement } = await google.maps.importLibrary("maps3d");
         const { PinElement } = await google.maps.importLibrary("marker");
         if (cancelled || !containerRef.current) return;
         const element = new Map3DElement({
@@ -145,6 +154,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         let nearbyPlaces = new Map<string, google.maps.places.Place>();
         let pointMarker: google.maps.maps3d.Marker3DInteractiveElement | null = null;
         let routeLine: google.maps.maps3d.Polyline3DElement | null = null;
+        let layerElements: HTMLElement[] = [];
         let routeGeneration = 0;
         let selection = 0;
         let search = 0;
@@ -345,6 +355,80 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             });
           }
         };
+        const clearGeoLayer = () => {
+          layerElements.forEach((overlay) => overlay.remove());
+          layerElements = [];
+        };
+        const drawGeoLayer = (layer: GeoLayer) => {
+          clearGeoLayer();
+          const colorWithAlpha = (color: string, alpha: number) => {
+            const red = Number.parseInt(color.slice(1, 3), 16);
+            const green = Number.parseInt(color.slice(3, 5), 16);
+            const blue = Number.parseInt(color.slice(5, 7), 16);
+            return `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+          };
+          for (const zone of layer.zones) {
+            const latitudeRadius = zone.radiusKm / 111.32;
+            const longitudeRadius = latitudeRadius / Math.max(0.1, Math.cos(zone.center.lat * Math.PI / 180));
+            const path = Array.from({ length: 48 }, (_, index) => {
+              const angle = (index / 48) * Math.PI * 2;
+              return {
+                lat: zone.center.lat + Math.sin(angle) * latitudeRadius,
+                lng: zone.center.lng + Math.cos(angle) * longitudeRadius,
+                altitude: 0,
+              };
+            });
+            const polygon = new Polygon3DElement({
+              path,
+              altitudeMode: "CLAMP_TO_GROUND",
+              fillColor: colorWithAlpha(zone.color, 0.28),
+              strokeColor: zone.color,
+              strokeWidth: 3,
+              geodesic: true,
+              drawsOccludedSegments: true,
+            });
+            element.append(polygon);
+            layerElements.push(polygon);
+          }
+          for (const corridor of layer.corridors) {
+            const line = new Polyline3DElement({
+              path: corridor.points.map((point) => ({ ...point, altitude: 0 })),
+              altitudeMode: "CLAMP_TO_GROUND",
+              strokeColor: corridor.color,
+              strokeWidth: 4,
+              drawsOccludedSegments: true,
+            });
+            element.append(line);
+            layerElements.push(line);
+          }
+          for (const markerData of layer.markers) {
+            const markerColor = markerData.category === "Kopalnia" ? "#ef4444"
+              : markerData.category === "Złoże" ? "#f59e0b" : "#06b6d4";
+            const marker = new Marker3DInteractiveElement({
+              position: { lat: markerData.lat, lng: markerData.lng, altitude: 0 },
+              altitudeMode: "CLAMP_TO_GROUND",
+              extruded: false,
+              label: markerData.name,
+              title: `${markerData.name}${markerData.probability == null ? "" : ` · ${markerData.probability}%`}`,
+              sizePreserved: true,
+              collisionBehavior: "REQUIRED_AND_HIDES_OPTIONAL",
+            });
+            marker.append(new PinElement({
+              background: markerColor,
+              borderColor: "#ffffff",
+              glyphColor: "#ffffff",
+              glyphText: markerData.category === "Kopalnia" ? "K" : markerData.category === "Złoże" ? "Z" : "A",
+              scale: 1.15,
+            }));
+            marker.addEventListener("gmp-click", (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              callbacks.current.onLayerMarker(markerData);
+            });
+            element.append(marker);
+            layerElements.push(marker);
+          }
+        };
         controls.current = {
           searchNearby,
           searchNearest,
@@ -383,6 +467,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
             routeLine?.remove();
             routeLine = null;
           },
+          drawGeoLayer,
+          clearGeoLayer,
         };
 
         const onMapClick = (event: google.maps.maps3d.LocationClickEvent | google.maps.maps3d.PlaceClickEvent) => {
@@ -464,6 +550,7 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
           scanSearch++;
           routeGeneration++;
           routeLine?.remove();
+          clearGeoLayer();
           element.removeEventListener("gmp-click", onMapClick);
           element.removeEventListener("gmp-error", onMap3DError);
           element.removeEventListener("gmp-centerchange", scheduleLiveScan);
