@@ -103,9 +103,10 @@ export async function collectScienceSources(
   signal: AbortSignal,
   supplied: Partial<ScienceSources> = {},
 ): Promise<ScienceSources> {
+  const sourceSignal = AbortSignal.any([signal, AbortSignal.timeout(1_500)]);
   const results = await Promise.allSettled([
-    supplied.macrostrat !== undefined ? Promise.resolve(supplied.macrostrat) : fetchMacrostrat(lat, lng, signal),
-    supplied.nasa !== undefined ? Promise.resolve(supplied.nasa) : fetchNasa(lat, lng, signal),
+    supplied.macrostrat !== undefined ? Promise.resolve(supplied.macrostrat) : fetchMacrostrat(lat, lng, sourceSignal),
+    supplied.nasa !== undefined ? Promise.resolve(supplied.nasa) : fetchNasa(lat, lng, sourceSignal),
   ] as const);
   if (results[0].status === "rejected") console.error("Nie udało się pobrać danych Macrostrat:", results[0].reason);
   if (results[1].status === "rejected") console.error("Nie udało się pobrać danych NASA POWER:", results[1].reason);

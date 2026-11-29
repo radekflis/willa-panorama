@@ -32,7 +32,7 @@ export type NearbyPlace = {
 export type PropertyMapHandle = {
   searchNearby: (point: MapPoint) => Promise<NearbyPlace[]>;
   searchNearest: (point: MapPoint) => Promise<MapPlace | null>;
-  flyToPoint: (point: MapPoint) => void;
+  flyToPoint: (point: MapPoint, range?: number) => void;
   openPlace: (id: string) => void;
   orbit: (point: MapPoint) => void;
   getCenter: () => MapPoint;
@@ -348,8 +348,8 @@ export const BiomimeticPropertyMap = forwardRef<PropertyMapHandle, Props>(functi
         controls.current = {
           searchNearby,
           searchNearest,
-          flyToPoint: (point) => {
-            const range = flyTo(point);
+          flyToPoint: (point, requestedRange) => {
+            const range = flyTo(point, requestedRange);
             callbacks.current.onPoint({ ...point, range, surgeScore: "SURGE" }, false);
           },
           openPlace: (id) => { void openPlace(id); },

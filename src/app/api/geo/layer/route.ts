@@ -6,6 +6,20 @@ import { geoLayerSchema } from "@/lib/geo-layer";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+function diagnosticLayer(topic: string, detail: string) {
+  return {
+    title: `Warstwa: ${topic.slice(0, 180)}`,
+    category: "Warstwa diagnostyczna",
+    confidenceScore: 0,
+    confidenceLabel: "Brak zweryfikowanej analizy; wynik nie jest oceną terenu.",
+    executiveVerdict: `Nie udało się wygenerować pełnej analizy warstwy. Diagnostyka: ${detail.slice(0, 500)}`,
+    metrics: [],
+    hotspots: [],
+    deepDiveLinks: [],
+    externalSources: [],
+  };
+}
+
 const bodySchema = z.object({
   lat: z.number().finite().min(-90).max(90),
   lng: z.number().finite().min(-180).max(180),
@@ -32,7 +46,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(input);
   if (!parsed.success) return NextResponse.json({ error: "Nieprawidłowe dane warstwy." }, { status: 400 });
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) return NextResponse.json({ error: "Brak klucza GEMINI_API_KEY na serwerze." }, { status: 503 });
+  if (!apiKey) return NextResponse.json(diagnosticLayer(parsed.data.topic, "Brak klucza GEMINI_API_KEY na serwerze."));
 
   const { lat, lng, range, topic, parentLayerTitle, intentTrail, macrostrat, nasa } = parsed.data;
   try {
@@ -45,7 +59,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: prompt }] },
           contents: [{ parts: [{ text: JSON.stringify({ lat, lng, range, topic, parentLayerTitle, intentTrail, sources }) }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 1500, responseMimeType: "application/json" },
+          generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048, temperature: 0.5 },
         }),
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(25_000)]),
       },
@@ -61,10 +75,17 @@ export async function POST(request: Request) {
     if (candidate.finishReason && candidate.finishReason !== "STOP") throw new Error(`Gemini: niepełna odpowiedź (${candidate.finishReason})`);
     const raw = candidate.content.parts.map((part) => part.text ?? "").join("").trim()
       .replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    const layer = geoLayerSchema.parse(JSON.parse(raw));
-    return NextResponse.json(layer);
+    try {
+      const layer = geoLayerSchema.parse(JSON.parse(raw));
+      return NextResponse.json(layer);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Odpowiedź modelu nie jest poprawnym JSON-em warstwy.";
+      console.error("Nie udało się sparsować JSON warstwy:", error);
+      return NextResponse.json(diagnosticLayer(topic, detail));
+    }
   } catch (error) {
     console.error("Nie udało się wygenerować warstwy:", error);
-    return NextResponse.json({ error: "Nie udało się wygenerować warstwy. Spróbuj ponownie." }, { status: 502 });
+    const detail = error instanceof Error ? error.message : "Nieznany błąd generowania.";
+    return NextResponse.json(diagnosticLayer(topic, detail));
   }
 }
