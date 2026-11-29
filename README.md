@@ -18,6 +18,14 @@ Obsługa zapytań w oknie AI zostanie podłączona w kolejnym etapie.
 Widok 3D oraz Street View zależą od dostępności danych Google w danej
 lokalizacji. Korzystanie z tych usług może generować opłaty.
 
+Lupa korzysta z `/api/geo/verdict` i `/api/geo/layer`; na serwerze wymagany
+jest `GEMINI_API_KEY`. Werdykt łączy dostępne dane OSM, Macrostrat i NASA POWER;
+rubinowe linki otwierają pełnoekranowe warstwy, które można pogłębiać i
+przeglądać przez ścieżkę nawigacji. NASA POWER udostępnia historyczne dzienne
+szacunki dla komórki siatki, a dane geologiczne nie potwierdzają złóż.
+Niedostępne źródła są pomijane. Endpointy są publiczne i mogą generować koszty
+Gemini; przed wdrożeniem należy ograniczyć dostęp lub liczbę wywołań.
+
 Karta punktu korzysta z backendu `/api/geo/intelligence`.
 Na serwerze ustaw
 `GOOGLE_MAPS_SERVER_KEY` (w razie braku używany jest klucz przeglądarkowy)

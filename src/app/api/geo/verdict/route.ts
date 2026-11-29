@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { setTimeout as delay } from "node:timers/promises";
+import { fetchMacrostrat, fetchNasa, type ScienceSources } from "@/lib/geo-science";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -10,6 +11,7 @@ export type GeoVerdict = {
   entityName: string;
   richText: string;
   source: "gemini" | "fallback";
+  scienceSources?: ScienceSources;
 };
 
 type VerdictBody = {
@@ -96,6 +98,8 @@ type SourceFacts = {
   nominatim: SourceResult<NominatimData>;
   openMeteo: SourceResult<MeteoData>;
   wikipedia: SourceResult<NonNullable<NonNullable<WikipediaData["query"]>["geosearch"]>>;
+  macrostrat: SourceResult<NonNullable<ScienceSources["macrostrat"]>>;
+  nasa: SourceResult<NonNullable<ScienceSources["nasa"]>>;
 };
 
 const LEVEL_TYPES: GeographicLevel["type"][] = [
@@ -114,10 +118,11 @@ const SYSTEM_PROMPT = [
   "Obiekty Overpass znajdują się w promieniu 200 m, a wynik Nominatim jest najbliższym znanym obiektem: sama bliskość nie dowodzi, że obiekt leży dokładnie pod krzyżykiem. Środek geometrii Overpass nie jest najbliższym punktem obiektu. Gdy położenie lub tożsamość są niepewne, zaznacz to i nie przedstawiaj sąsiedniego obiektu jako pewnego trafienia.",
   "Nie używaj technicznego żargonu OSM, takiego jak „niesklasyfikowana droga dojazdowa”. Pisz ludzkim, konkretnym językiem o znaczeniu drogi, otoczeniu, walorach i wadach istotnych dla szukającego, wyłącznie w zakresie potwierdzonym przez dane.",
   "Dla range < 3000 m nie opisuj ogólnej geomorfologii regionu zamiast konkretnego obiektu. Na dalszym zbliżeniu dopasuj opis do skali.",
-  "Łącz dostępne fakty o obiekcie, aktualnej pogodzie i wietrze z kontekstem pobliskich obiektów Wikipedii. Nie wymyślaj faktów, połączeń drogowych, natężenia ruchu, granic działek ani skutków; wnioski przedstawiaj ostrożnie. Pomijaj niedostępne dane i nie traktuj ich braku jako dowodu nieobecności obiektu.",
+  "Działaj jak Zderzacz: wewnętrznie skonfrontuj Geologa-Sceptyka z Poszukiwaczem Anomalii, następnie podaj ostry, konkretny werdykt oparty na danych Macrostrat, NASA POWER, Overpass i Nominatim oraz pozostałych dostępnych źródłach. Odróżniaj hipotezy od faktów, nie wymyślaj złóż, koncesji, obiektów ani prawdopodobieństw. Dane NASA są historycznymi dziennymi szacunkami dla komórki siatki, nie aktualną pogodą; jednostki i okres podano w danych. Formacje Macrostrat mogą pochodzić z map o różnej skali, nie dowodzą obecności złóż.",
+  "Łącz dostępne fakty o obiekcie, aktualnej pogodzie i wietrze z kontekstem pobliskich obiektów Wikipedii. Nie wymyślaj połączeń drogowych, natężenia ruchu, granic działek ani skutków; wnioski przedstawiaj ostrożnie. Pomijaj niedostępne dane i nie traktuj ich braku jako dowodu nieobecności obiektu.",
   "Dla surgeScore SURGE podaj gęsty konkret o jednym miejscu; dla SCAN dopasuj syntezę do skali.",
   "Jeśli intentTrail nie jest pusty, wyraźnie sprofiluj odczyt i dobór nowych linków pod zapisane zainteresowania. Jeśli przekazano customQuestion, odpowiedz na nie.",
-  "Napisz po polsku 4–6 treściwych zdań i wpleć w nie 5–7 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]] albo [[Etykieta|ask|Konkretne pytanie]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
+  "Napisz po polsku 4–6 treściwych zdań i wpleć w nie 5–7 linków wyłącznie w formacie [[Etykieta|fly|Nazwa miejsca]], [[Etykieta|ask|Konkretne pytanie]] albo [[Etykieta|layer|Temat warstwy i kontekst]]. Dodaj co najmniej jeden link layer dopasowany do dostępnych danych lub zainteresowań, np. [[Potencjał miedzi i litologia|layer|Litologia, formacje skalne i potencjał złóż miedzi/minerałów]]. Nazwy miejsc muszą być realne i jednoznaczne, a pytania kompletne.",
   "Uwzględnij poziomy geokodowania, nearestPlace i intelligence, jeżeli są dostępne. Nigdy nie pokazuj współrzędnych GPS ani technicznych opisów punktu, skali lub kamery, ani zdań w rodzaju „Punkt otacza obszar Wybrany makroregion”.",
 ].join(" ");
 
@@ -131,23 +136,20 @@ async function sourceJson<T>(name: string, url: string, signal: AbortSignal, ini
   return response.json() as Promise<T>;
 }
 
-async function collectSourceFacts(body: VerdictBody, scale: GeoVerdictScale, signal: AbortSignal): Promise<SourceFacts> {
+async function collectSourceFacts(body: VerdictBody, signal: AbortSignal): Promise<SourceFacts> {
   const { lat, lng } = body;
-  const local = scale === "MICRO" || scale === "LOCAL";
   const around = `(around:200,${lat},${lng})`;
   const query = `[out:json][timeout:2];(way["highway"]${around};nwr["building"]${around};nwr["waterway"]${around};nwr["water"]${around};nwr["landuse"]${around};nwr["natural"]${around};nwr["power"]${around};nwr["amenity"]${around};nwr["shop"]${around};nwr["tourism"]${around};nwr["leisure"]${around};);out center;`;
   const results = await Promise.allSettled([
-    local
-      ? sourceJson<OverpassData>("Overpass", "https://overpass-api.de/api/interpreter", signal, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ data: query }).toString(),
-      }).then((data) => {
-        if (data.remark) throw new Error(`Overpass: ${data.remark}`);
-        if (!Array.isArray(data.elements)) throw new Error("Overpass: nieprawidłowa odpowiedź");
-        return data;
-      })
-      : Promise.resolve(null),
+    sourceJson<OverpassData>("Overpass", "https://overpass-api.de/api/interpreter", signal, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ data: query }).toString(),
+    }).then((data) => {
+      if (data.remark) throw new Error(`Overpass: ${data.remark}`);
+      if (!Array.isArray(data.elements)) throw new Error("Overpass: nieprawidłowa odpowiedź");
+      return data;
+    }),
     sourceJson<NominatimData>("Nominatim", `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&accept-language=pl`, signal, {
       headers: { "User-Agent": "WillaPanorama/1.0" },
     }).then((data) => {
@@ -165,9 +167,11 @@ async function collectSourceFacts(body: VerdictBody, scale: GeoVerdictScale, sig
       if (data.error || !Array.isArray(data.query?.geosearch)) throw new Error(`Wikipedia: ${data.error?.info ?? "nieprawidłowa odpowiedź"}`);
       return data.query.geosearch;
     }),
+    fetchMacrostrat(lat, lng, signal),
+    fetchNasa(lat, lng, signal),
   ] as const);
 
-  const names = ["Overpass", "Nominatim", "Open-Meteo", "Wikipedia"];
+  const names = ["Overpass", "Nominatim", "Open-Meteo", "Wikipedia", "Macrostrat", "NASA POWER"];
   for (const [index, result] of results.entries()) {
     if (result.status === "rejected") console.error(`Nie udało się pobrać danych (${names[index]}):`, result.reason);
   }
@@ -181,6 +185,8 @@ async function collectSourceFacts(body: VerdictBody, scale: GeoVerdictScale, sig
     nominatim: source(results[1]),
     openMeteo: source(results[2]),
     wikipedia: source(results[3]),
+    macrostrat: source(results[4]),
+    nasa: source(results[5]),
   };
 }
 
@@ -366,7 +372,7 @@ export async function POST(request: Request) {
   }
   const mapsKey = process.env.GOOGLE_MAPS_SERVER_KEY || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const [sources, reverse] = await Promise.all([
-    collectSourceFacts(body, scale, request.signal),
+    collectSourceFacts(body, request.signal),
     mapsKey ? reverseGeocode(body.lat, body.lng, mapsKey, request.signal).catch((error) => {
       console.error("Reverse geocoding werdyktu nie powiódł się:", error);
       return { address: null, geographicLevels: [] };
@@ -376,7 +382,10 @@ export async function POST(request: Request) {
   const fallbackName = entityName(body, reverse, scale);
   try {
     const generated = await generateRichText(body, reverse, scale, fallbackName, sources, apiKey, request.signal);
-    return NextResponse.json({ scale, ...generated, source: "gemini" } satisfies GeoVerdict);
+    return NextResponse.json({
+      scale, ...generated, source: "gemini",
+      scienceSources: { macrostrat: sources.macrostrat.data, nasa: sources.nasa.data },
+    } satisfies GeoVerdict);
   } catch (error) {
     console.error("Nie udało się wygenerować Super-Sumy Asertywnej:", error);
     const message = (error instanceof Error ? error.message : String(error)).trim() || "Nie udało się uzyskać odpowiedzi Gemini.";

@@ -12,6 +12,8 @@ import type { PropertyDetailData } from "./biomimetic-property-detail";
 import { predictSuffix } from "./crystal-prediction";
 import type { GeoIntelligence } from "@/app/api/geo/intelligence/route";
 import type { GeoVerdict, GeoVerdictScale } from "@/app/api/geo/verdict/route";
+import type { GeoLayer } from "@/lib/geo-layer";
+import type { ScienceSources } from "@/lib/geo-science";
 
 export interface WorkspaceProperty extends PropertyDetailData {
   priceNumeric: number;
@@ -29,7 +31,7 @@ const LENS_BUBBLES = [
 ] as const;
 
 type Intent = "sell" | "buy" | "area" | "unknown";
-type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call" | "fly" | "ask";
+type RubyAction = "place" | "route" | "orbit" | "area" | "website" | "call" | "fly" | "ask" | "layer";
 type RubyPayload = {
   point?: MapPoint;
   target?: MapScanTarget;
@@ -43,12 +45,20 @@ type LensPiece = {
   action?: RubyAction;
   payload?: RubyPayload;
 };
+type LayerFrame = { layer: GeoLayer; target: MapScanTarget; trail: string[]; sources?: ScienceSources };
+
+const METRIC_ACCENTS = {
+  emerald: "border-emerald-400/40 text-emerald-300",
+  amber: "border-amber-400/40 text-amber-300",
+  rose: "border-rose-400/40 text-rose-300",
+  cyan: "border-cyan-400/40 text-cyan-300",
+};
 
 function verdictCacheKey(target: MapScanTarget, intentTrail: string[]): string {
   const scale: GeoVerdictScale = target.range > 150_000 ? "MACRO"
     : target.range >= 15_000 ? "REGIONAL"
       : target.range >= 1_500 ? "LOCAL" : "MICRO";
-  return `${target.lat.toFixed(2)}_${target.lng.toFixed(2)}_${scale}_${intentTrail.join(",")}`;
+  return `${target.lat}_${target.lng}_${target.range}_${scale}_${JSON.stringify(intentTrail)}`;
 }
 
 function localIntent(text: string): Intent {
@@ -83,7 +93,7 @@ function parseRichText(value: string, target?: MapScanTarget, place?: MapPlace |
     const [label, action, parameter, ...extra] = match[1].split("|");
     const text = label.replace(/[\[\]]/gu, "").trim();
     if (match[2] && text && parameter?.trim() && extra.length === 0 &&
-      (action === "fly" || action === "ask" || action === "orbit" || action === "route")) {
+      (action === "fly" || action === "ask" || action === "orbit" || action === "route" || action === "layer")) {
       pieces.push({
         text,
         action,
@@ -149,6 +159,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const mapRef = useRef<PropertyMapHandle>(null);
   const scanRequest = useRef(0);
   const verdictRequest = useRef<AbortController | null>(null);
+  const layerRequest = useRef<AbortController | null>(null);
   const verdictTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intentTrailRef = useRef<string[]>([]);
   const verdictCache = useRef(new Map<string, GeoVerdict>());
@@ -172,12 +183,64 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
   const [verdictBusy, setVerdictBusy] = useState(false);
   const [activeAction, setActiveAction] = useState<RubyAction | null>(null);
   const [intentTrail, setIntentTrail] = useState<string[]>([]);
+  const [layerOpen, setLayerOpen] = useState(false);
+  const [layers, setLayers] = useState<LayerFrame[]>([]);
+  const [layerBusy, setLayerBusy] = useState(false);
+  const [layerError, setLayerError] = useState<string | null>(null);
+  const currentLayer = layers[layers.length - 1];
 
   useEffect(() => () => {
     if (typingTimeout.current) clearTimeout(typingTimeout.current);
     if (verdictTimer.current) clearTimeout(verdictTimer.current);
     verdictRequest.current?.abort();
+    layerRequest.current?.abort();
   }, []);
+
+  function closeLayer() {
+    layerRequest.current?.abort();
+    layerRequest.current = null;
+    setLayerOpen(false);
+    setLayerBusy(false);
+    setLayerError(null);
+    setLayers([]);
+  }
+
+  async function openLayer(topic: string, target: MapScanTarget, trail: string[], parent?: LayerFrame) {
+    layerRequest.current?.abort();
+    const controller = new AbortController();
+    layerRequest.current = controller;
+    const sources = parent?.sources ?? verdict?.scienceSources;
+    if (!parent) setLayers([]);
+    setLayerOpen(true);
+    setLayerBusy(true);
+    setLayerError(null);
+    try {
+      const response = await fetch("/api/geo/layer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          lat: target.lat, lng: target.lng, range: target.range, topic,
+          parentLayerTitle: parent?.layer.title, intentTrail: trail,
+          macrostrat: sources?.macrostrat ?? undefined,
+          nasa: sources?.nasa ?? undefined,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.error === "string" ? result.error : `Warstwa: HTTP ${response.status}`);
+      if (controller.signal.aborted) return;
+      setLayers((previous) => [...(parent ? previous : []), { layer: result as GeoLayer, target, trail, sources }]);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      console.error("Nie udało się otworzyć warstwy:", error);
+      setLayerError(error instanceof Error ? error.message : "Nie udało się otworzyć warstwy.");
+    } finally {
+      if (layerRequest.current === controller) {
+        layerRequest.current = null;
+        setLayerBusy(false);
+      }
+    }
+  }
 
   function cancelVerdict() {
     verdictRequest.current?.abort();
@@ -301,6 +364,15 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     intentTrailRef.current = nextTrail;
     setIntentTrail(nextTrail);
     setActiveAction(action);
+    if (action === "layer" && payload.parameter) {
+      const target = payload.target ?? selectedTarget;
+      if (!target) {
+        setMapError("Najpierw wybierz punkt na mapie.");
+        return;
+      }
+      void openLayer(payload.parameter, target, nextTrail);
+      return;
+    }
     if (action !== "fly" && action !== "ask" && selectedTarget) {
       void scanPoint(selectedTarget, approximate, place);
     }
@@ -560,15 +632,103 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         }}
       />
 
+      {layerOpen && (
+        <section aria-label="Warstwa danych" className="fixed inset-0 z-20 overflow-y-auto bg-slate-950/75 text-slate-100 backdrop-blur-md">
+          <div className="mx-auto max-w-6xl px-4 pb-12 pt-40 sm:px-8">
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+              <nav aria-label="Ścieżka warstw" className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                <button type="button" onClick={closeLayer} className="hover:text-white underline">Mapa</button>
+                {layers.map((frame, index) => (
+                  <React.Fragment key={index}>
+                    <span aria-hidden="true">→</span>
+                    <button type="button" aria-current={index === layers.length - 1 ? "page" : undefined} onClick={() => {
+                      layerRequest.current?.abort();
+                      layerRequest.current = null;
+                      setLayerBusy(false);
+                      setLayerError(null);
+                      intentTrailRef.current = frame.trail;
+                      setIntentTrail(frame.trail);
+                      setLayers((previous) => previous.slice(0, index + 1));
+                    }} className="underline hover:text-white">{frame.layer.title}</button>
+                  </React.Fragment>
+                ))}
+              </nav>
+              <button type="button" onClick={closeLayer} className="rounded-full border border-slate-400 px-4 py-2 text-sm hover:bg-white/10">Zamknij warstwę</button>
+            </div>
+            {layerBusy && <p role="status" className="mb-6 text-cyan-200">Zderzacz analizuje warstwę…</p>}
+            {layerError && <p role="alert" className="mb-6 rounded-xl border border-rose-400/50 bg-rose-950/70 p-4 text-rose-100">{layerError}</p>}
+            {currentLayer && (
+              <div className="space-y-8">
+                <header>
+                  <p className="text-sm font-bold uppercase tracking-widest text-cyan-300">{currentLayer.layer.category}</p>
+                  <h1 className="mt-2 text-3xl font-bold sm:text-5xl">{currentLayer.layer.title}</h1>
+                </header>
+                <div className="grid gap-6 rounded-2xl border border-cyan-400/30 bg-slate-900/80 p-6 md:grid-cols-[minmax(180px,1fr)_2fr]">
+                  <div>
+                    <p className="text-5xl font-bold text-cyan-300">{currentLayer.layer.confidenceScore}%</p>
+                    <p className="mt-2 text-sm text-slate-300">{currentLayer.layer.confidenceLabel}</p>
+                    <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-700" role="progressbar" aria-label="Pewność Zderzacza" aria-valuemin={0} aria-valuemax={100} aria-valuenow={currentLayer.layer.confidenceScore}>
+                      <div className="h-full rounded-full bg-cyan-400" style={{ width: `${currentLayer.layer.confidenceScore}%` }} />
+                    </div>
+                  </div>
+                  <p className="text-lg leading-relaxed text-white">{currentLayer.layer.executiveVerdict}</p>
+                </div>
+                {currentLayer.layer.metrics.length > 0 && <section>
+                  <h2 className="mb-4 text-xl font-semibold">Metryki</h2>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {currentLayer.layer.metrics.map((metric, index) => <div key={index} className={`rounded-xl border bg-slate-900/80 p-4 ${METRIC_ACCENTS[metric.accent]}`}>
+                      <p className="text-sm text-slate-300">{metric.label}</p><p className="mt-2 font-semibold">{metric.value}</p>
+                    </div>)}
+                  </div>
+                </section>}
+                {currentLayer.layer.hotspots.length > 0 && <section>
+                  <h2 className="mb-4 text-xl font-semibold">Hotspoty</h2>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {currentLayer.layer.hotspots.map((hotspot, index) => <button key={index} type="button" onClick={() => {
+                      try {
+                        if (!mapRef.current) throw new Error("Mapa 3D nie jest dostępna.");
+                        mapRef.current.flyToPoint({ lat: hotspot.lat, lng: hotspot.lng });
+                      } catch (error) {
+                        console.error("Nie udało się przelecieć do hotspotu:", error);
+                        setLayerError(error instanceof Error ? error.message : "Nie udało się przelecieć do hotspotu.");
+                      }
+                    }} className="rounded-xl border border-emerald-400/40 bg-slate-900/80 p-4 text-left hover:bg-emerald-950/80">
+                      <span className="block font-semibold text-emerald-300">{hotspot.name} →</span><span className="mt-1 block text-sm text-slate-300">{hotspot.detail}</span>
+                    </button>)}
+                  </div>
+                </section>}
+                {currentLayer.layer.deepDiveLinks.length > 0 && <section>
+                  <h2 className="mb-4 text-xl font-semibold">Zanurz się głębiej</h2>
+                  <div className="flex flex-wrap gap-3">
+                    {currentLayer.layer.deepDiveLinks.map((link, index) => <button key={index} type="button" disabled={layerBusy} onClick={() => {
+                      const trail = [...intentTrailRef.current, link.label].slice(-5);
+                      intentTrailRef.current = trail;
+                      setIntentTrail(trail);
+                      void openLayer(link.topic, currentLayer.target, trail, currentLayer);
+                    }} className="ruby-bottle-link rounded-full px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{link.label} →</button>)}
+                  </div>
+                </section>}
+                {currentLayer.layer.externalSources.length > 0 && <section>
+                  <h2 className="mb-4 text-xl font-semibold">Źródła zewnętrzne</h2>
+                  <div className="flex flex-wrap gap-4">
+                    {currentLayer.layer.externalSources.map((source, index) => <a key={index} href={source.url} target="_blank" rel="noopener noreferrer" className="text-cyan-300 underline hover:text-cyan-100">{source.label} ↗</a>)}
+                  </div>
+                </section>}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
       {minimized ? (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-20 -translate-x-1/2">
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-40 -translate-x-1/2">
           <button ref={restoreRef} type="button" onClick={() => {
             setMinimized(false);
             requestAnimationFrame(() => inputRef.current?.focus());
           }} className="crystal-chip pointer-events-auto px-4 py-2 text-sm font-semibold" aria-label="Przywróć okno AI">AI +</button>
         </div>
       ) : (
-        <div className="pointer-events-none fixed left-1/2 top-1/2 z-20 w-[86vw] max-w-[345px] -translate-x-1/2 -translate-y-1/2">
+        <div className={`pointer-events-none fixed left-1/2 z-40 w-[86vw] max-w-[345px] -translate-x-1/2 ${layerOpen ? "top-4" : "top-1/2 -translate-y-1/2"}`}>
           <div
             className="bottle-crystal-lens font-scifi pointer-events-auto relative h-[108px] w-full overflow-hidden rounded-[10px] text-[12px] leading-[1.35] font-medium"
             data-active-ruby-action={activeAction ?? undefined}
