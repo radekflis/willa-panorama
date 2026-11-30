@@ -56,7 +56,7 @@ export async function POST(request: Request) {
   const { layerType, lat, lng } = parsed.data;
   if (layerType === "macrostrat") return NextResponse.json(macrostrat);
 
-  const credentials = process.env.GEE_SERVICE_ACCOUNT_JSON;
+  const credentials = process.env.GEE_SERVICE_ACCOUNT_JSON?.trim();
   if (!credentials) {
     return NextResponse.json({
       ...macrostrat,
@@ -68,7 +68,16 @@ export async function POST(request: Request) {
   if (!project) return NextResponse.json({ error: "Brak GEE_PROJECT_ID na serwerze." }, { status: 503 });
 
   try {
-    const key = z.object({ client_email: z.string().email(), private_key: z.string().min(1) }).parse(JSON.parse(credentials));
+    let parsedCredentials: unknown;
+    try {
+      parsedCredentials = JSON.parse(credentials);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const position = message.match(/position \d+(?: \(line \d+ column \d+\))?/i)?.[0];
+      throw new Error(`Nieprawidłowy JSON GEE_SERVICE_ACCOUNT_JSON${position ? `: ${position}` : "."}`);
+    }
+    const key = z.object({ client_email: z.string().email(), private_key: z.string().min(1) }).parse(parsedCredentials);
+    key.private_key = key.private_key.replace(/\\n/g, "\n");
     await initializeEarthEngine(key, project);
     const end = new Date();
     const start = new Date(end);
@@ -131,7 +140,8 @@ export async function POST(request: Request) {
       note: "Mediana temperatury powierzchni z ostatniego roku; nie jest bezpośrednim pomiarem temperatury podłoża.",
     });
   } catch (error) {
-    console.error("Nie udało się wygenerować warstwy Earth Engine:", error);
-    return NextResponse.json({ error: "Nie udało się wygenerować warstwy Earth Engine. Sprawdź konfigurację i dostępność danych." }, { status: 502 });
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("Nie udało się wygenerować warstwy Earth Engine:", message);
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 }

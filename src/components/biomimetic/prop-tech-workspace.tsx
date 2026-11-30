@@ -270,12 +270,12 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         {busy && <span role="status">Ładowanie…</span>}
         {notice && <span role="status" className="text-amber-100">{notice}</span>}
       </div>}
-      <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 w-[min(94vw,480px)] -translate-x-1/2 -translate-y-1/2">
-        <div className="bottle-crystal-lens pointer-events-auto px-2 py-1 text-xs">
-          <div className="flex flex-wrap justify-center gap-1 py-1">
-            {layers.map((layer) => <button key={layer.type} type="button" disabled={!mapReady || busy} onClick={() => void loadLayer(layer.type)} className="ruby-bottle-link rounded-full px-2 py-1 disabled:opacity-50">{layer.label}</button>)}
+      <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2">
+        <div className="bottle-crystal-lens pointer-events-auto flex min-h-[150px] w-[330px] max-w-[92vw] flex-col justify-between px-2 py-2 text-xs">
+          <div className="grid grid-cols-2 gap-1.5">
+            {layers.map((layer) => <button key={layer.type} type="button" disabled={!mapReady || (busy && layer.type !== "macrostrat")} onClick={() => void loadLayer(layer.type)} className="ruby-bottle-link flex min-h-9 justify-center rounded-full px-2 py-1 disabled:opacity-50">{layer.label}</button>)}
           </div>
-          <form className="flex items-center gap-1 border-t border-emerald-100/15" onSubmit={submitQuery}>
+          <form className="mt-3 flex items-center gap-1 border-t border-emerald-100/15 pt-1" onSubmit={submitQuery}>
             <input autoFocus aria-label="Wpisz lub podyktuj intencję geograficzną" autoComplete="off" maxLength={1000} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Wpisz cel lub intencję…" className="min-w-0 flex-1 bg-transparent px-1 py-2 text-inherit outline-none" />
             <button type="button" onClick={toggleDictation} aria-label={listening ? "Zatrzymaj dyktowanie" : "Dyktuj po polsku"} aria-pressed={listening} className="inline-flex size-9 items-center justify-center rounded-full hover:bg-white/10">
               {listening ? <MicOff aria-hidden="true" size={17} /> : <Mic aria-hidden="true" size={17} />}
