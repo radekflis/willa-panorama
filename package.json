@@ -14,6 +14,7 @@
     "setup:stripe": "tsx scripts/setup-stripe.ts"
   },
   "dependencies": {
+    "@google/earthengine": "^1.7.53",
     "@googlemaps/js-api-loader": "^2.1.3",
     "@hookform/resolvers": "^3.9.1",
     "@mkkellogg/gaussian-splats-3d": "^0.4.0",

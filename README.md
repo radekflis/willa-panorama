@@ -5,26 +5,31 @@ willa-panorama
 
 Ustaw `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` w `.env.local` oraz w środowisku
 wdrożenia i uruchom aplikację ponownie. W projekcie Google Cloud włącz
-rozliczenia, Maps JavaScript API oraz Places API (New). Klucz
+rozliczenia i Maps JavaScript API. Klucz
 przeglądarkowy należy ograniczyć do właściwych domen i wymaganych API.
-Mapa domyślnie wykorzystuje fotorealistyczny widok 3D Google Maps z natywnymi
-kontrolkami oraz pinami miejsc w pobliżu. Kliknięcie miejsca otwiera jego
-szczegóły w aplikacji. Kliknięcie pustego miejsca otwiera kartę punktu;
-przytrzymanie lub prawy przycisk myszy wybiera przybliżony środek mapy.
-Z karty można przeanalizować punkt i wyszukać miejsca w promieniu 2 km.
-Karta miejsca umożliwia rozwinięcie szczegółów i wyznaczenie trasy na mapie.
-Centralne okno AI można zminimalizować i przywrócić przyciskiem u dołu ekranu.
-Zapytanie w oknie AI otwiera warstwę dla wybranego punktu lub środka mapy.
-Widok 3D oraz Street View zależą od dostępności danych Google w danej
-lokalizacji. Korzystanie z tych usług może generować opłaty.
+Panel wykorzystuje mapę satelitarną oraz nakładki XYZ. Przyciski Lupy
+generują warstwę dla aktualnego środka mapy, a AlphaEarth porównuje piksele
+z embeddingiem z tego punktu z 2024 r. Suwak steruje widocznością nakładki.
+Pole Go korzysta z `/api/geo/intent` i wymaga serwerowego `GEMINI_API_KEY`:
+przenosi mapę nad rozpoznany cel, po czym wybiera pasującą warstwę.
 
-Lupa korzysta z `/api/geo/verdict` i `/api/geo/layer`; na serwerze wymagany
-jest `GEMINI_API_KEY`. Werdykt łączy dostępne dane OSM, Macrostrat i NASA POWER;
-rubinowe linki otwierają pełnoekranowe warstwy, które można pogłębiać i
-przeglądać przez ścieżkę nawigacji. NASA POWER udostępnia historyczne dzienne
-szacunki dla komórki siatki, a dane geologiczne nie potwierdzają złóż.
-Niedostępne źródła są pomijane. Endpointy są publiczne i mogą generować koszty
-Gemini; przed wdrożeniem należy ograniczyć dostęp lub liczbę wywołań.
+Geologia Macrostrat działa bez konta Earth Engine. Dla pozostałych warstw
+ustaw na serwerze `GEE_SERVICE_ACCOUNT_JSON` (pełny JSON klucza konta
+serwisowego) i `GEE_PROJECT_ID`. Projekt Google Cloud musi mieć włączone
+Earth Engine API, być zarejestrowany w Earth Engine, a konto serwisowe musi
+mieć dostęp do projektu i zbiorów danych. Klucza nie należy umieszczać w
+repozytorium ani ujawniać w przeglądarce. Bez JSON-a wyświetlany jest
+Macrostrat z komunikatem o konfiguracji. Błędy konfiguracji i brak danych
+w punkcie są zgłaszane w interfejsie.
+
+Sentinel-2 i Landsat-9 wykorzystują medianę scen z ostatniego roku o
+zachmurzeniu sceny poniżej 15%; chmury i inne artefakty mogą pozostać.
+Kompozycja Sentinel-2 jest wskaźnikowa, nie potwierdza minerałów ani złóż.
+Landsat przedstawia temperaturę powierzchni w °C, a nie bezpośrednio
+temperaturę podłoża. Pokrycie i rozdzielczość zależą od zbioru danych.
+Publiczne endpointy `/api/geo/raster` i `/api/geo/intent` mogą generować
+koszty Google Cloud i Gemini; przed wdrożeniem ogranicz dostęp lub liczbę
+wywołań oraz ustaw limity kosztów.
 
 Karta punktu korzysta z backendu `/api/geo/intelligence`.
 Na serwerze ustaw
