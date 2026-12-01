@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createSprytoLupaOptics, NUM_POINTS } from './sprytoLupaOptics';
 
 export type IntentCategory = 'all' | 'dzialki' | 'energia' | 'natura';
 
@@ -34,15 +35,15 @@ export default function SprytoLupaOverlay({
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const opticsCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const dropRef = useRef<HTMLDivElement | null>(null);
-  const dropInnerRef = useRef<HTMLDivElement | null>(null);
-  const dropLightRef = useRef<HTMLDivElement | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
   const [simLight, setSimLight] = useState(false);
   const [sigmaDisplay, setSigmaDisplay] = useState('0.00');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [opticsError, setOpticsError] = useState<string | null>(null);
 
   const intentRef = useRef(intent);
   const edgeModeRef = useRef(edgeMode);
@@ -96,9 +97,33 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const opticsCanvas = opticsCanvasRef.current;
+    if (!canvas || !opticsCanvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    let optics: ReturnType<typeof createSprytoLupaOptics> | null = null;
+    const initOptics = () => {
+      try {
+        optics = createSprytoLupaOptics(opticsCanvas);
+        setOpticsError(null);
+      } catch (error) {
+        console.error('Nie można uruchomić optyki SprytoLupy:', error);
+        setOpticsError('Optyka WebGL jest niedostępna.');
+      }
+    };
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      optics = null;
+      console.error('Utracono kontekst WebGL SprytoLupy.');
+      setOpticsError('Utracono kontekst optyki WebGL.');
+    };
+    const onContextRestored = () => {
+      initOptics();
+    };
+    opticsCanvas.addEventListener('webglcontextlost', onContextLost);
+    opticsCanvas.addEventListener('webglcontextrestored', onContextRestored);
+    initOptics();
 
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let W = window.innerWidth;
@@ -150,6 +175,19 @@ export default function SprytoLupaOverlay({
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
+    const nodes = Array.from({ length: NUM_POINTS }, () => ({ rOffset: 0, vOffset: 0 }));
+    const nodeOffsets = new Float32Array(NUM_POINTS);
+    let lastFrameTime = performance.now();
+    let previousSpeed = 0;
+    let previousMotionAngle = 0;
+    let previousX = drop.x;
+    let previousY = drop.y;
+
+    const exciteNodes = (angle: number, strength: number) => {
+      nodes.forEach((node, i) => {
+        node.vOffset += Math.cos(2 * (i * Math.PI * 2 / NUM_POINTS - angle)) * strength;
+      });
+    };
 
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
@@ -195,6 +233,7 @@ export default function SprytoLupaOverlay({
       drop.downY = py;
 
       if (dist <= hitRadius) {
+        exciteNodes(Math.atan2(py - drop.y, px - drop.x), 0.004);
         drop.dragging = true;
         drop.pointerId = e.pointerId;
         drop.targetX = null;
@@ -254,6 +293,7 @@ export default function SprytoLupaOverlay({
         return;
       }
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
+      exciteNodes(Math.atan2(drop.vy, drop.vx), 0.003);
       const elapsed = performance.now() - drop.downTime;
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
 
@@ -276,7 +316,9 @@ export default function SprytoLupaOverlay({
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
 
-    const loop = () => {
+    const loop = (now: number) => {
+      const frameTime = Math.min((now - lastFrameTime) / (1000 / 60), 2);
+      lastFrameTime = now;
       t += 0.032;
       drop.r = getBaseRadius();
 
@@ -406,13 +448,40 @@ export default function SprytoLupaOverlay({
           ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
           : -Math.PI * 0.72;
 
-      if (dropRef.current && dropInnerRef.current && dropLightRef.current) {
+      const visualVx = drop.dragging ? (drop.x - previousX) / Math.max(frameTime, 0.01) : drop.vx;
+      const visualVy = drop.dragging ? (drop.y - previousY) / Math.max(frameTime, 0.01) : drop.vy;
+      const speed = Math.hypot(visualVx, visualVy);
+      const motionAngle = Math.atan2(visualVy, visualVx);
+      if (speed < 0.05 && previousSpeed >= 0.05) {
+        exciteNodes(previousMotionAngle, Math.min(previousSpeed * 0.0005, 0.006));
+      }
+      if (speed >= 0.05) previousMotionAngle = motionAngle;
+      previousSpeed = speed;
+      previousX = drop.x;
+      previousY = drop.y;
+
+      const steps = Math.max(1, Math.ceil(frameTime));
+      const dt = frameTime / steps;
+      for (let step = 0; step < steps; step++) {
+        const offsets = nodes.map((node) => node.rOffset);
+        nodes.forEach((node, i) => {
+          const theta = i * Math.PI * 2 / NUM_POINTS - motionAngle;
+          const movement = speed < 0.05 ? 0 : Math.min(speed / 30, 1);
+          const target = movement * (0.075 * Math.cos(2 * theta) - 0.035 * Math.cos(theta));
+          const tension = offsets[(i + 1) % NUM_POINTS] + offsets[(i + NUM_POINTS - 1) % NUM_POINTS] - 2 * offsets[i];
+          node.vOffset += (tension * 0.32 + (target - node.rOffset) * 0.045) * dt;
+          node.vOffset *= Math.pow(0.91, dt);
+          node.rOffset = Math.max(-0.2, Math.min(0.2, node.rOffset + node.vOffset * dt));
+        });
+      }
+      nodes.forEach((node, i) => { nodeOffsets[i] = node.rOffset; });
+      optics?.render(drop.x, drop.y, drop.r, lightAngle, nodeOffsets, W, H);
+
+      if (dropRef.current) {
         dropRef.current.style.width = `${size}px`;
         dropRef.current.style.height = `${size}px`;
-        dropRef.current.style.transform = `translate3d(${drop.x - size / 2}px, ${drop.y - size / 2}px, 0) rotate(${angle}rad) scale(${scaleX}, ${scaleY})`;
+        dropRef.current.style.transform = `translate3d(${drop.x - size / 2}px, ${drop.y - size / 2}px, 0)`;
         dropRef.current.style.visibility = 'visible';
-        dropInnerRef.current.style.transform = `rotate(${-angle}rad)`;
-        dropLightRef.current.style.transform = `rotate(${lightAngle + Math.PI * 0.72}rad)`;
       }
 
       const traceDropPath = () => {
@@ -459,6 +528,9 @@ export default function SprytoLupaOverlay({
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
+      opticsCanvas.removeEventListener('webglcontextlost', onContextLost);
+      opticsCanvas.removeEventListener('webglcontextrestored', onContextRestored);
+      optics?.dispose();
     };
   }, [onMapTap, onPointActivate, points]);
 
@@ -505,35 +577,12 @@ export default function SprytoLupaOverlay({
           pointerEvents: 'none',
           border: 'none',
           borderRadius: '50%',
-          overflow: 'hidden',
-          backdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
-          WebkitBackdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
-          boxShadow: 'inset 0 3px 10px rgba(255,255,255,0.55), inset 0 -6px 14px rgba(0,0,0,0.35), 0 14px 24px rgba(0,0,0,0.38)',
         }}
-      >
-        <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
-          <div
-            ref={dropLightRef}
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: 'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 28%, rgba(255,255,255,0.01) 62%, rgba(255,255,255,0.14) 100%)',
-            }}
-          >
-            <div style={{
-              position: 'absolute',
-              top: '16%',
-              left: '20%',
-              width: '20%',
-              height: '10%',
-              borderRadius: '50%',
-              background: 'rgba(255,255,255,0.65)',
-              transform: 'rotate(-35deg)',
-              filter: 'blur(1.5px)',
-            }} />
-          </div>
-        </div>
-      </div>
+      />
+      <canvas
+        ref={opticsCanvasRef}
+        style={{ position: 'absolute', inset: 0, zIndex: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+      />
       <canvas
         ref={canvasRef}
         style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
@@ -552,9 +601,9 @@ export default function SprytoLupaOverlay({
       </div>
 
       {/* Komunikat po kliknięciu punktu wewnątrz kropli */}
-      {statusMsg && (
+      {(opticsError || statusMsg) && (
         <div style={{ ...pillStyle, top: 56, background: '#0f172a', color: '#fff', border: 'none' }}>
-          {statusMsg}
+          {opticsError || statusMsg}
         </div>
       )}
 

@@ -10,6 +10,8 @@ przeglądarkowy należy ograniczyć do właściwych domen i wymaganych API.
 Panel wykorzystuje mapę satelitarną oraz nakładki XYZ. Przyciski Lupy
 generują warstwę dla aktualnego środka mapy, a AlphaEarth porównuje piksele
 z embeddingiem z tego punktu z 2024 r. Suwak steruje widocznością nakładki.
+Wygląd kropli SprytoLupy wykorzystuje eksperymentalną nakładkę WebGL; jej
+brak lub utrata kontekstu są sygnalizowane w panelu.
 Pole Go korzysta z `/api/geo/intent` i wymaga serwerowego `GEMINI_API_KEY`:
 przenosi mapę nad rozpoznany cel, po czym wybiera pasującą warstwę.
 
