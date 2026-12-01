@@ -33,6 +33,8 @@ const ACTION_BADGE: Record<LupaPoint['actionType'], string> = {
   native: '◎ POMIAR',
 };
 
+const LAYERS_ENABLED = false;
+
 const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p1', label: 'Działka 118/2', sublabel: 'Linia brzegowa', category: 'dzialki', x: W * 0.62, y: H * 0.56, actionType: 'link', payload: 'https://geoportal.gov.pl' },
   { id: 'p2', label: 'Działka 412/8', sublabel: 'Grunt rolny', category: 'dzialki', x: W * 0.27, y: H * 0.61, actionType: 'layer' },
@@ -79,9 +81,12 @@ export default function SprytoLupaOverlay({
   useEffect(() => { onPointActivateRef.current = onPointActivate; }, [onPointActivate]);
   useEffect(() => { onMapTapRef.current = onMapTap; }, [onMapTap]);
   useEffect(() => {
-    if (points && points.length > 0) {
+    if (LAYERS_ENABLED && points && points.length > 0) {
       hasExternalPointsRef.current = true;
       pointsRef.current = points;
+    } else if (!LAYERS_ENABLED) {
+      hasExternalPointsRef.current = false;
+      pointsRef.current = [];
     }
   }, [points]);
 
@@ -169,8 +174,10 @@ export default function SprytoLupaOverlay({
       canvas.style.width = `${W}px`;
       canvas.style.height = `${H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (!hasExternalPointsRef.current) {
+      if (LAYERS_ENABLED && !hasExternalPointsRef.current) {
         pointsRef.current = getDefaultPoints(W, H);
+      } else if (!LAYERS_ENABLED) {
+        pointsRef.current = [];
       }
     };
     resize();
@@ -235,11 +242,12 @@ export default function SprytoLupaOverlay({
     };
 
     const triggerPointAction = (pt: LupaPoint) => {
+      if (!LAYERS_ENABLED && pt.actionType !== 'native') return;
       onPointActivateRef.current?.(pt);
-      if (pt.actionType === 'layer') {
+      if (LAYERS_ENABLED && pt.actionType === 'layer') {
         drop.activeLayerPoint = drop.activeLayerPoint?.id === pt.id ? null : pt;
         setToastMsg(`◈ WARSTWA: ${pt.label}`);
-      } else if (pt.actionType === 'native') {
+      } else if (LAYERS_ENABLED && pt.actionType === 'native') {
         drop.measureRingPoint = drop.measureRingPoint?.id === pt.id ? null : pt;
         setToastMsg(`◎ POMIAR 100m / 250m: ${pt.label}`);
       } else if (pt.actionType === 'link') {
@@ -513,7 +521,7 @@ export default function SprytoLupaOverlay({
       ctx.clearRect(0, 0, W, H);
 
       // Aktywna warstwa
-      if (drop.activeLayerPoint) {
+      if (LAYERS_ENABLED && drop.activeLayerPoint) {
         const p = drop.activeLayerPoint;
         const col = CATEGORY_COLORS[p.category];
         ctx.save();
@@ -528,7 +536,7 @@ export default function SprytoLupaOverlay({
       }
 
       // Pierścień pomiarowy
-      if (drop.measureRingPoint) {
+      if (LAYERS_ENABLED && drop.measureRingPoint) {
         const p = drop.measureRingPoint;
         ctx.save();
         ctx.setLineDash([5, 4]);
@@ -544,7 +552,7 @@ export default function SprytoLupaOverlay({
       }
 
       // Punkty orientacyjne
-      for (const p of pointsRef.current) {
+      for (const p of LAYERS_ENABLED ? pointsRef.current : []) {
         const matched = intentRef.current === 'all' || p.category === intentRef.current;
         const col = CATEGORY_COLORS[p.category];
         ctx.save();
@@ -671,7 +679,7 @@ export default function SprytoLupaOverlay({
       }
 
       // Pierścień aktywnego punktu + ciemna kapsułka w dolnym łuku
-      if (drop.lockedPoint) {
+      if (LAYERS_ENABLED && drop.lockedPoint) {
         const lp = drop.lockedPoint;
         const col = CATEGORY_COLORS[lp.category];
 
