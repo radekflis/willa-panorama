@@ -55,6 +55,9 @@ export default function SprytoLupaOverlay({
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = canvasRef;
+  const lensRef = useRef<HTMLDivElement | null>(null);
+  const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const syncLensMapRef = useRef<(x: number, y: number) => void>(() => {});
 
   const [intent, setIntent] = useState<IntentCategory>('dzialki');
   const [sizeMode, setSizeMode] = useState<'ipad' | 'phone'>('ipad');
@@ -98,6 +101,59 @@ export default function SprytoLupaOverlay({
     active: false,
     hasEvent: false,
   });
+
+  useEffect(() => {
+    const lensContainer = lensMapContainerRef.current;
+    if (!mainMap || !lensContainer) return;
+
+    const lensMap = new google.maps.Map(lensContainer, {
+      center: mainMap.getCenter()?.toJSON() ?? { lat: 50.967, lng: 16.615 },
+      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 2),
+      mapTypeId: 'satellite',
+      disableDefaultUI: true,
+      gestureHandling: 'none',
+      clickableIcons: false,
+      keyboardShortcuts: false,
+    });
+    const projectionOverlay = new google.maps.OverlayView();
+    projectionOverlay.setMap(mainMap);
+    let projectionFrame = 0;
+    let pendingX = 0;
+    let pendingY = 0;
+
+    const synchronizeLens = () => {
+      projectionFrame = 0;
+      const projection = projectionOverlay.getProjection();
+      const mapDiv = mainMap.getDiv();
+      if (!projection || !mapDiv) return;
+      const mapRect = mapDiv.getBoundingClientRect();
+      const center = projection.fromContainerPixelToLatLng(
+        new google.maps.Point(pendingX - mapRect.left, pendingY - mapRect.top)
+      );
+      if (!center) return;
+      lensMap.setCenter(center);
+      const targetZoom = Math.min(21, (mainMap.getZoom() ?? 12) + 2);
+      if (lensMap.getZoom() !== targetZoom) lensMap.setZoom(targetZoom);
+    };
+    syncLensMapRef.current = (x, y) => {
+      pendingX = x;
+      pendingY = y;
+      if (projectionFrame) cancelAnimationFrame(projectionFrame);
+      projectionFrame = requestAnimationFrame(synchronizeLens);
+    };
+    const listeners = [
+      mainMap.addListener('bounds_changed', synchronizeLens),
+      mainMap.addListener('zoom_changed', synchronizeLens),
+    ];
+
+    return () => {
+      listeners.forEach((listener) => listener.remove());
+      if (projectionFrame) cancelAnimationFrame(projectionFrame);
+      projectionOverlay.setMap(null);
+      syncLensMapRef.current = () => {};
+      google.maps.event.clearInstanceListeners(lensMap);
+    };
+  }, [mainMap]);
 
   const enableGyro = async () => {
     if (gyroState === 'on') {
@@ -156,6 +212,7 @@ export default function SprytoLupaOverlay({
   // Główna pętla fizyki v4.5 — uruchamiana TYLKO RAZ ([])
   useEffect(() => {
     const canvas = canvasRef.current;
+    const lens = lensRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
@@ -698,6 +755,22 @@ export default function SprytoLupaOverlay({
       ctx.stroke();
       ctx.restore();
 
+      if (lens) {
+        const rect = canvas.getBoundingClientRect();
+        const size = drop.r * 2;
+        const horizontalMorph = Math.min(3, drop.wobbleEnergy * 54);
+        const verticalMorph = Math.min(3, drop.wobbleEnergy * 38);
+        const leftRight = `${50 - horizontalMorph}% ${50 + horizontalMorph}%`;
+        const topBottom = `${50 - verticalMorph}% ${50 + verticalMorph}%`;
+        lens.style.width = `${size}px`;
+        lens.style.height = `${size}px`;
+        lens.style.borderRadius =
+          `${leftRight} ${leftRight} / ${topBottom} ${topBottom}`;
+        lens.style.transform =
+          `translate3d(${rect.left + drop.x - size / 2}px, ${rect.top + drop.y - size / 2}px, 0)`;
+        syncLensMapRef.current(rect.left + drop.x, rect.top + drop.y);
+      }
+
       animId = requestAnimationFrame(loop);
     };
 
@@ -731,6 +804,52 @@ export default function SprytoLupaOverlay({
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
       }}
     >
+      <div
+        ref={lensRef}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          width: 156,
+          height: 156,
+          zIndex: 1,
+          opacity: 1,
+          overflow: 'hidden',
+          isolation: 'isolate',
+          border: 'none',
+          borderRadius: '50%',
+          pointerEvents: 'none',
+          background: 'transparent',
+          boxShadow:
+            '0 10px 26px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.32), inset 0 2px 6px rgba(255,255,255,0.38), inset 0 -4px 10px rgba(0,0,0,0.32)',
+          transform: 'translate3d(0,0,0)',
+          transformOrigin: 'center center',
+          willChange: 'transform, border-radius, width, height',
+        }}
+      >
+        <div
+          ref={lensMapContainerRef}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            opacity: 1,
+            pointerEvents: 'none',
+            transform: 'none',
+          }}
+        />
+        <div
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            opacity: 1,
+            pointerEvents: 'none',
+            background:
+              'linear-gradient(145deg, rgba(255,255,255,0.12) 0%, transparent 45%, rgba(0,0,0,0.06) 100%)',
+          }}
+        />
+      </div>
       <canvas
         ref={canvasRef}
         style={{
@@ -740,6 +859,7 @@ export default function SprytoLupaOverlay({
           inset: 0,
           width: '100vw',
           height: '100vh',
+          zIndex: 2,
           pointerEvents: 'auto',
           touchAction: 'none',
         }}
@@ -1011,7 +1131,7 @@ export default function SprytoLupaOverlay({
             fontWeight: 700,
           }}
         >
-          v4.7-real-drop
+          v4.7-fixed
         </span>
       </div>
     </div>
