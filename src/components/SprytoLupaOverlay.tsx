@@ -264,11 +264,11 @@ export default function SprytoLupaOverlay({
           const dx = drop.targetX - drop.x;
           const dy = drop.targetY - drop.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 4) {
-            drop.targetX = null;
-            drop.targetY = null;
-            drop.vx *= 0.5;
-            drop.vy *= 0.5;
+          if (dist < 0.8 && Math.hypot(drop.vx, drop.vy) < 0.2) {
+            drop.x = drop.targetX;
+            drop.y = drop.targetY;
+            drop.vx = 0;
+            drop.vy = 0;
           } else {
             drop.vx += dx * 0.022;
             drop.vy += dy * 0.022;
@@ -302,8 +302,10 @@ export default function SprytoLupaOverlay({
           const dx = bestPoint.x - drop.x;
           const dy = bestPoint.y - drop.y;
           const pull = (bestSigma - 0.5) * 0.14;
-          drop.vx = drop.vx * (1 - pull * 1.8) + dx * pull * 0.35;
-          drop.vy = drop.vy * (1 - pull * 1.8) + dy * pull * 0.35;
+          if (drop.targetX === null) {
+            drop.vx = drop.vx * (1 - pull * 1.8) + dx * pull * 0.35;
+            drop.vy = drop.vy * (1 - pull * 1.8) + dy * pull * 0.35;
+          }
           drop.lockedPoint = Math.hypot(dx, dy) < drop.r * 0.85 ? bestPoint : null;
         } else {
           drop.lockedPoint = null;
@@ -312,11 +314,13 @@ export default function SprytoLupaOverlay({
         drop.x += drop.vx;
         drop.y += drop.vy;
 
-        const pad = drop.r + 12;
-        if (drop.x < pad) { drop.x = pad; drop.vx *= -0.45; }
-        if (drop.x > W - pad) { drop.x = W - pad; drop.vx *= -0.45; }
-        if (drop.y < pad) { drop.y = pad; drop.vy *= -0.45; }
-        if (drop.y > H - pad) { drop.y = H - pad; drop.vy *= -0.45; }
+        if (drop.targetX === null) {
+          const pad = drop.r + 12;
+          if (drop.x < pad) { drop.x = pad; drop.vx *= -0.45; }
+          if (drop.x > W - pad) { drop.x = W - pad; drop.vx *= -0.45; }
+          if (drop.y < pad) { drop.y = pad; drop.vy *= -0.45; }
+          if (drop.y > H - pad) { drop.y = H - pad; drop.vy *= -0.45; }
+        }
 
         const now = performance.now();
         if (now - lastHudUpdate > 120) {
