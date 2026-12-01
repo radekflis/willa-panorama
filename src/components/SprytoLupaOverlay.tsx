@@ -38,8 +38,11 @@ export default function SprytoLupaOverlay({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lensRef = useRef<HTMLDivElement | null>(null);
   const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
-  const syncLensMapRef = useRef<(x: number, y: number, pressDepth: number) => void>(() => {});
+  const syncLensMapRef = useRef<(x: number, y: number) => void>(() => {});
+  const resetLensRef = useRef<() => void>(() => {});
   const isPressedRef = useRef(false);
+  const pressStartedAtRef = useRef(0);
+  const pressDepthRef = useRef(0);
   const lastAppliedZoomRef = useRef<number | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
@@ -81,7 +84,6 @@ export default function SprytoLupaOverlay({
     let frame = 0;
     let pendingX = 0;
     let pendingY = 0;
-    let pendingPressDepth = 0;
 
     const synchronize = () => {
       frame = 0;
@@ -95,9 +97,15 @@ export default function SprytoLupaOverlay({
       if (!latLngUnderDropCenter) return;
       const mainZoom = mainMap.getZoom() ?? 12;
       lensMap.setCenter(latLngUnderDropCenter);
+      const zoomStep = isPressedRef.current
+        ? Math.min(
+            3,
+            Math.floor((performance.now() - pressStartedAtRef.current) / 250)
+          )
+        : 0;
       const targetZoom = Math.min(
         21,
-        Math.round(mainZoom + 2 + pendingPressDepth * 3)
+        mainZoom + 2 + zoomStep
       );
       if (targetZoom !== lastAppliedZoomRef.current) {
         lastAppliedZoomRef.current = targetZoom;
@@ -105,12 +113,17 @@ export default function SprytoLupaOverlay({
       }
     };
 
-    syncLensMapRef.current = (x, y, pressDepth) => {
+    syncLensMapRef.current = (x, y) => {
       pendingX = x;
       pendingY = y;
-      pendingPressDepth = pressDepth;
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(synchronize);
+    };
+    resetLensRef.current = () => {
+      pressStartedAtRef.current = 0;
+      const baseZoom = Math.min(21, (mainMap.getZoom() ?? 12) + 2);
+      lastAppliedZoomRef.current = baseZoom;
+      lensMap.setZoom(baseZoom);
     };
     const listeners = [
       mainMap.addListener('bounds_changed', synchronize),
@@ -125,6 +138,7 @@ export default function SprytoLupaOverlay({
       projectionOverlay.setMap(null);
       lastAppliedZoomRef.current = null;
       syncLensMapRef.current = () => {};
+      resetLensRef.current = () => {};
       google.maps.event.clearInstanceListeners(lensMap);
     };
   }, [mainMap]);
@@ -168,6 +182,8 @@ export default function SprytoLupaOverlay({
   useEffect(() => {
     const releasePress = () => {
       isPressedRef.current = false;
+      pressDepthRef.current = 0;
+      resetLensRef.current();
     };
     window.addEventListener('pointerup', releasePress);
     window.addEventListener('pointercancel', releasePress);
@@ -242,7 +258,6 @@ export default function SprytoLupaOverlay({
     let t = 0;
     let lastHudUpdate = 0;
     let previousTime = performance.now();
-    let pressDepth = 0;
     let pressDepthVelocity = 0;
 
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
@@ -289,6 +304,7 @@ export default function SprytoLupaOverlay({
           'setPointerCapture' in e.currentTarget &&
           e.currentTarget.setPointerCapture?.(e.pointerId);
         isPressedRef.current = true;
+        pressStartedAtRef.current = performance.now();
         drop.dragging = true;
         drop.pressing = true;
         drop.pressure = e.pressure || 0.5;
@@ -348,6 +364,8 @@ export default function SprytoLupaOverlay({
       drop.dragging = false;
       drop.pressing = false;
       isPressedRef.current = false;
+      pressDepthRef.current = 0;
+      resetLensRef.current();
       drop.pointerId = -1;
     };
 
@@ -370,13 +388,19 @@ export default function SprytoLupaOverlay({
         ? Math.min(1, pressElapsed / 1000 * pressureRate)
         : 0;
       if (isPressedRef.current) {
-        const pressAcceleration = (pressTarget - pressDepth) * 96 - pressDepthVelocity * 16;
+        const pressAcceleration =
+          (pressTarget - pressDepthRef.current) * 96 -
+          pressDepthVelocity * 16;
         pressDepthVelocity += pressAcceleration * dt;
-        pressDepth = Math.max(0, Math.min(1, pressDepth + pressDepthVelocity * dt));
+        pressDepthRef.current = Math.max(
+          0,
+          Math.min(1, pressDepthRef.current + pressDepthVelocity * dt)
+        );
       } else {
         pressDepthVelocity = 0;
-        pressDepth += (0 - pressDepth) * (1 - Math.exp(-dt / 0.11));
-        if (pressDepth < 0.001) pressDepth = 0;
+        pressDepthRef.current +=
+          (0 - pressDepthRef.current) * (1 - Math.exp(-dt / 0.11));
+        if (pressDepthRef.current < 0.001) pressDepthRef.current = 0;
       }
 
       if (!drop.dragging) {
@@ -527,9 +551,8 @@ export default function SprytoLupaOverlay({
       lens.style.height = `${drop.r * 2}px`;
       lens.style.borderRadius = `${radii.slice(0, 4).join(' ')} / ${radii.slice(4).join(' ')}`;
       lens.style.transform = `translate3d(${screenX}px, ${screenY}px, 0) translate(-50%, -50%)`;
-      lensMapContainer.style.transform = `scale(${1 + pressDepth * 0.25})`;
-      lensMapContainer.style.transformOrigin = 'center center';
-      syncLensMapRef.current(screenX, screenY, pressDepth);
+      lensMapContainer.style.transform = 'none';
+      syncLensMapRef.current(screenX, screenY);
 
       animId = requestAnimationFrame(loop);
     };
@@ -619,11 +642,9 @@ export default function SprytoLupaOverlay({
           ref={lensMapContainerRef}
           style={{
             position: 'absolute',
-            inset: '-4%',
+            inset: 0,
             pointerEvents: 'none',
-            transform: 'scale(1)',
-            transformOrigin: 'center center',
-            filter: 'brightness(1.04) contrast(1.02)',
+            transform: 'none',
             willChange: 'transform',
           }}
         />
@@ -683,6 +704,18 @@ export default function SprytoLupaOverlay({
         <button onClick={() => setSimLight((v) => !v)} style={btnStyle(simLight)}>
           Światło
         </button>
+        <span
+          aria-label="Wersja DropLens"
+          style={{
+            padding: '0 2px',
+            color: '#64748b',
+            fontFamily: 'ui-monospace, monospace',
+            fontSize: 10,
+            fontWeight: 700,
+          }}
+        >
+          v4.6
+        </span>
       </div>
     </div>
   );
