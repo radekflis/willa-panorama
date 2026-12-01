@@ -89,10 +89,12 @@ export default function SprytoLupaOverlay({
       );
       if (!position) return;
       lensMap.setCenter(position);
-      const zoomBoost = pressDepthRef.current > 0.8
-        ? 3
-        : pressDepthRef.current > 0.45
-          ? 2
+      const zoomBoost = pressDepthRef.current > 0.85
+        ? 4
+        : pressDepthRef.current > 0.65
+          ? 3
+          : pressDepthRef.current > 0.35
+            ? 2
           : 1;
       lensMap.setZoom(Math.min(21, (mainMap.getZoom() ?? 12) + zoomBoost));
     };
@@ -210,6 +212,7 @@ export default function SprytoLupaOverlay({
       downY: 0,
       pressure: 0.5,
       pressing: false,
+      grabbedEdge: false,
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
       lockedPoint: null as LupaPoint | null,
@@ -258,6 +261,7 @@ export default function SprytoLupaOverlay({
         // Złapanie kropli lub kliknięcie w jej środek
         drop.dragging = true;
         drop.pressing = true;
+        drop.grabbedEdge = dist > drop.r * 0.55;
         drop.pressure = e.pressure || 0.5;
         drop.pointerId = e.pointerId;
         drop.targetX = null;
@@ -286,7 +290,8 @@ export default function SprytoLupaOverlay({
 
       // Cel środka kropli: na krawędzi ("Nad palcem") lub pod palcem
       const desiredX = px;
-      const desiredY = edgeModeRef.current ? py - drop.r * 0.96 : py;
+      const edgeLift = edgeModeRef.current && drop.grabbedEdge ? drop.r * 0.96 : 0;
+      const desiredY = py - edgeLift;
 
       drop.vx = (desiredX - drop.x) * 0.34 + dx * 0.45;
       drop.vy = (desiredY - drop.y) * 0.34 + dy * 0.45;
@@ -300,7 +305,6 @@ export default function SprytoLupaOverlay({
       drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
       drop.indentStrength = Math.min(1, drop.indentStrength + 0.25);
       drop.pressure = e.pressure || drop.pressure;
-      if (Math.hypot(px - drop.downX, py - drop.downY) > 8) drop.pressing = false;
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -381,10 +385,23 @@ export default function SprytoLupaOverlay({
         if (bestPoint && bestSigma > 0.52) {
           const dx = bestPoint.x - drop.x;
           const dy = bestPoint.y - drop.y;
+          const distance = Math.hypot(dx, dy);
           const pull = (bestSigma - 0.5) * 0.14;
           drop.vx = drop.vx * (1 - pull * 1.8) + dx * pull * 0.35;
           drop.vy = drop.vy * (1 - pull * 1.8) + dy * pull * 0.35;
-          drop.lockedPoint = Math.hypot(dx, dy) < drop.r * 0.85 ? bestPoint : null;
+          drop.lockedPoint = distance < drop.r * 0.85 ? bestPoint : null;
+          if (drop.lockedPoint && distance < drop.r * 0.62) {
+            drop.targetX = null;
+            drop.targetY = null;
+            drop.vx *= 0.72;
+            drop.vy *= 0.72;
+            if (distance < 7) {
+              drop.x = bestPoint.x;
+              drop.y = bestPoint.y;
+              drop.vx *= 0.15;
+              drop.vy *= 0.15;
+            }
+          }
         } else {
           drop.lockedPoint = null;
         }
@@ -422,26 +439,22 @@ export default function SprytoLupaOverlay({
       previousVx = drop.vx;
       previousVy = drop.vy;
 
-      const stationaryPress =
-        drop.dragging &&
-        drop.pressing &&
-        Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY) <= 8;
-      const pressElapsed = Math.max(0, time - drop.downTime - 150);
+      const pressElapsed = Math.max(0, time - drop.downTime - 120);
       const pressureRate = drop.pressure > 0.5
-        ? 1 + (drop.pressure - 0.5) * 2.4
+        ? 1 + (drop.pressure - 0.5) * 2.8
         : 1;
-      const pressTarget = stationaryPress
-        ? Math.min(1, pressElapsed / 1200 * pressureRate)
+      const pressTarget = drop.dragging && drop.pressing
+        ? Math.min(1, pressElapsed / 1000 * pressureRate)
         : 0;
-      const pressAcceleration = (pressTarget - pressDepth) * 78 - pressDepthVelocity * 14;
+      const pressAcceleration = (pressTarget - pressDepth) * 96 - pressDepthVelocity * 16;
       pressDepthVelocity += pressAcceleration * dt;
       pressDepth = Math.max(0, Math.min(1, pressDepth + pressDepthVelocity * dt));
       pressDepthRef.current = pressDepth;
 
-      const flow = Math.min(1, speed / 16);
-      const stretchTarget = flow * 0.105;
-      const surfaceStiffness = 150;
-      const surfaceDamping = 19;
+      const flow = Math.min(1, speed / 13);
+      const stretchTarget = flow * 0.19;
+      const surfaceStiffness = 185;
+      const surfaceDamping = 18;
       const stretchAcceleration =
         (stretchTarget - surface.stretch) * surfaceStiffness -
         surface.stretchVelocity * surfaceDamping;
@@ -449,18 +462,20 @@ export default function SprytoLupaOverlay({
       surface.stretch += surface.stretchVelocity * dt;
 
       const tremorAcceleration =
-        -surface.tremor * 175 -
-        surface.tremorVelocity * 17;
+        -surface.tremor * 210 -
+        surface.tremorVelocity * 16;
       surface.tremorVelocity += tremorAcceleration * dt;
       surface.tremor += surface.tremorVelocity * dt;
-      const surfaceTremor = Math.max(-0.055, Math.min(0.055, surface.tremor * 0.018));
+      const surfaceTremor = Math.max(-0.085, Math.min(0.085, surface.tremor * 0.024));
 
       const moveAngle = Math.atan2(drop.vy, drop.vx);
       const directionX = Math.cos(moveAngle);
       const directionY = Math.sin(moveAngle);
-      const breath = Math.sin(t * 1.35) * 1.6;
-      const tremorRadius = surfaceTremor * 42;
-      const directionalRadius = surface.stretch * 24;
+      const breath =
+        Math.sin(t * 1.25) * 2.4 +
+        Math.sin(t * 0.72 + 1.8) * 0.9;
+      const tremorRadius = surfaceTremor * 82;
+      const directionalRadius = surface.stretch * 72;
       const radiusValues = [
         50 - directionX * directionalRadius - directionY * directionalRadius + breath + tremorRadius,
         50 + directionX * directionalRadius - directionY * directionalRadius - breath - tremorRadius,
@@ -470,7 +485,7 @@ export default function SprytoLupaOverlay({
         50 - directionY * directionalRadius + directionX * directionalRadius + tremorRadius * 0.5,
         50 - directionY * directionalRadius - directionX * directionalRadius - tremorRadius,
         50 + directionY * directionalRadius + directionX * directionalRadius + tremorRadius,
-      ].map((value) => `${Math.max(46, Math.min(54, value)).toFixed(2)}%`);
+      ].map((value) => `${Math.max(35, Math.min(65, value)).toFixed(2)}%`);
 
       lens.style.width = `${drop.r * 2}px`;
       lens.style.height = `${drop.r * 2}px`;
@@ -479,8 +494,8 @@ export default function SprytoLupaOverlay({
         `translate3d(${drop.x}px, ${drop.y}px, 0)`,
         'translate(-50%, -50%)',
         'translateZ(0)',
-        `scaleX(${(1 + surface.stretch + pressDepth * 0.09).toFixed(4)})`,
-        `scaleY(${(1 - surface.stretch * 0.58 - pressDepth * 0.035 + Math.abs(surfaceTremor)).toFixed(4)})`,
+        `scaleX(${(1 + surface.stretch * Math.abs(directionX) * 1.08 + pressDepth * 0.09).toFixed(4)})`,
+        `scaleY(${(1 + surface.stretch * Math.abs(directionY) * 0.76 - surface.stretch * Math.abs(directionX) * 0.22 - pressDepth * 0.045 + Math.abs(surfaceTremor)).toFixed(4)})`,
       ].join(' ');
       groundLight.style.width = `${drop.r * 2.45}px`;
       groundLight.style.height = `${drop.r * 2.45}px`;
@@ -490,7 +505,7 @@ export default function SprytoLupaOverlay({
         'translate(-50%, -50%)',
         'translateZ(0)',
       ].join(' ');
-      lensMapContainer.style.transform = `scale(${(1.08 + pressDepth * 1.32).toFixed(4)}) translateZ(0)`;
+      lensMapContainer.style.transform = `scale(${(1.08 + pressDepth * 1.72).toFixed(4)}) translateZ(0)`;
       lensMapContainer.style.filter = `brightness(${(1.12 + pressDepth * 0.035).toFixed(3)}) contrast(1.04)`;
       syncLensMapRef.current(drop.x, drop.y, pressDepth);
 
