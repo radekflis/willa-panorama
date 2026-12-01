@@ -52,6 +52,7 @@ export default function SprytoLupaOverlay({
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = canvasRef;
 
   const [intent, setIntent] = useState<IntentCategory>('dzialki');
   const [sizeMode, setSizeMode] = useState<'ipad' | 'phone'>('ipad');
@@ -229,6 +230,16 @@ export default function SprytoLupaOverlay({
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
+    let lastTime = performance.now();
+
+    const clampVelocity = () => {
+      const maxSpeed = 2400;
+      const speed = Math.hypot(drop.vx, drop.vy);
+      if (speed <= maxSpeed) return;
+      const ratio = maxSpeed / speed;
+      drop.vx *= ratio;
+      drop.vy *= ratio;
+    };
 
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
@@ -258,7 +269,7 @@ export default function SprytoLupaOverlay({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = containerRef.current?.getBoundingClientRect() ?? canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const dist = Math.hypot(px - drop.x, py - drop.y);
@@ -271,10 +282,11 @@ export default function SprytoLupaOverlay({
       velHistory.push({ x: px, y: py, t: drop.downTime });
 
       if (dist <= hitRadius) {
+        e.preventDefault();
         drop.dragging = true;
         drop.pointerId = e.pointerId;
-        drop.targetX = null;
-        drop.targetY = null;
+        drop.targetX = px;
+        drop.targetY = edgeModeRef.current ? py - 56 : py;
         drop.pointerX = px;
         drop.pointerY = py;
 
@@ -302,13 +314,16 @@ export default function SprytoLupaOverlay({
 
     const onPointerMove = (e: PointerEvent) => {
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
-      const rect = canvas.getBoundingClientRect();
+      e.preventDefault();
+      const rect = containerRef.current?.getBoundingClientRect() ?? canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const now = performance.now();
 
       drop.pointerX = px;
       drop.pointerY = py;
+      drop.targetX = px;
+      drop.targetY = edgeModeRef.current ? py - 56 : py;
 
       velHistory.push({ x: px, y: py, t: now });
       while (velHistory.length > 1 && now - velHistory[0].t > 95) {
@@ -334,15 +349,17 @@ export default function SprytoLupaOverlay({
         const first = velHistory[0];
         const last = velHistory[velHistory.length - 1];
         const dt = Math.max(12, last.t - first.t);
-        const throwVx = ((last.x - first.x) / dt) * 16.6 * 1.25;
-        const throwVy = ((last.y - first.y) / dt) * 16.6 * 1.25;
+        const throwVx = ((last.x - first.x) / dt) * 1000;
+        const throwVy = ((last.y - first.y) / dt) * 1000;
         // Ograniczenie maksymalnej prędkości rzutu
         const throwSpeed = Math.hypot(throwVx, throwVy);
-        const maxSpeed = 34;
+        const maxSpeed = 2400;
         const scale = throwSpeed > maxSpeed ? maxSpeed / throwSpeed : 1;
         drop.vx = throwVx * scale;
         drop.vy = throwVy * scale;
         drop.wobbleEnergy = Math.min(2.5, drop.wobbleEnergy + Math.min(1.2, throwSpeed * 0.05));
+        drop.targetX = null;
+        drop.targetY = null;
       }
 
       drop.dragging = false;
@@ -364,8 +381,10 @@ export default function SprytoLupaOverlay({
       ctx.closePath();
     };
 
-    const loop = () => {
-      t += 0.036;
+    const loop = (now: number) => {
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      t += dt * 2.25;
       const targetR = getTargetRadius();
       drop.r += (targetR - drop.r) * 0.14;
 
@@ -375,16 +394,17 @@ export default function SprytoLupaOverlay({
       let bestSigma = 0;
 
       if (drop.dragging) {
-        // Sprężyste, jedwabiste podążanie 60fps za palcem na krawędzi
-        const desiredX = drop.pointerX + drop.dragOffsetX;
-        const desiredY = drop.pointerY + drop.dragOffsetY;
-
-        const fx = (desiredX - drop.x) * 0.28;
-        const fy = (desiredY - drop.y) * 0.28;
-        drop.vx = drop.vx * 0.42 + fx;
-        drop.vy = drop.vy * 0.42 + fy;
-        drop.x += drop.vx;
-        drop.y += drop.vy;
+        const desiredX = drop.targetX ?? drop.pointerX;
+        const desiredY = drop.targetY ?? drop.pointerY;
+        const stiffness = 140;
+        const damping = 22;
+        const ax = stiffness * (desiredX - drop.x) - damping * drop.vx;
+        const ay = stiffness * (desiredY - drop.y) - damping * drop.vy;
+        drop.vx += ax * dt;
+        drop.vy += ay * dt;
+        clampVelocity();
+        drop.x += drop.vx * dt;
+        drop.y += drop.vy * dt;
 
         drop.indentAngle = Math.atan2(drop.pointerY - drop.y, drop.pointerX - drop.x);
         drop.indentStrength += (0.95 - drop.indentStrength) * 0.22;
@@ -408,46 +428,52 @@ export default function SprytoLupaOverlay({
           const dx = drop.targetX - drop.x;
           const dy = drop.targetY - drop.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 3.5) {
+          const speed = Math.hypot(drop.vx, drop.vy);
+          if (dist < 0.8 && speed < 0.2) {
+            drop.x = drop.targetX;
+            drop.y = drop.targetY;
             drop.targetX = null;
             drop.targetY = null;
-            drop.vx *= 0.35;
-            drop.vy *= 0.35;
+            drop.vx = 0;
+            drop.vy = 0;
             drop.wobbleEnergy = Math.min(2.2, drop.wobbleEnergy + 0.55);
           } else {
-            const accel = Math.min(1.6, dist * 0.018);
-            drop.vx += (dx / dist) * accel;
-            drop.vy += (dy / dist) * accel;
-            drop.vx *= 0.88;
-            drop.vy *= 0.88;
+            const stiffness = 140;
+            const damping = 22;
+            drop.vx += (stiffness * dx - damping * drop.vx) * dt;
+            drop.vy += (stiffness * dy - damping * drop.vy) * dt;
+            clampVelocity();
           }
         } else {
           // Żyroskopowy poślizg
           if (gyroRef.current.active && gyroRef.current.hasEvent) {
             const dg = (gyroRef.current.gamma - gyroRef.current.baseGamma) * 0.022;
             const db = (gyroRef.current.beta - gyroRef.current.baseBeta) * 0.022;
-            drop.vx += dg;
-            drop.vy += db;
+            drop.vx += dg * 60 * dt;
+            drop.vy += db * 60 * dt;
           }
           // Niskie tarcie nad pustą mapą — kropla swobodnie płynie!
-          drop.vx *= 0.972;
-          drop.vy *= 0.972;
+          const drag = Math.exp(-1.8 * dt);
+          drop.vx *= drag;
+          drop.vy *= drag;
         }
 
         // Silnik Intencji & Super Sumy Asertywnej (ΣA)
         let bestPoint: LupaPoint | null = null;
-        for (const p of pointsRef.current) {
-          const d = Math.hypot(p.x - drop.x, p.y - drop.y);
-          if (d < drop.r * 2.4) {
-            const s = computeSigmaA(p, d, drop.r);
-            if (s > bestSigma) {
-              bestSigma = s;
-              bestPoint = p;
+        if (LAYERS_ENABLED) {
+          for (const p of pointsRef.current) {
+            const d = Math.hypot(p.x - drop.x, p.y - drop.y);
+            if (d < drop.r * 2.4) {
+              const s = computeSigmaA(p, d, drop.r);
+              if (s > bestSigma) {
+                bestSigma = s;
+                bestPoint = p;
+              }
             }
           }
         }
 
-        if (bestPoint && bestSigma > 0.52) {
+        if (LAYERS_ENABLED && bestPoint && bestSigma > 0.52) {
           const dx = bestPoint.x - drop.x;
           const dy = bestPoint.y - drop.y;
           const d = Math.hypot(dx, dy);
@@ -467,8 +493,9 @@ export default function SprytoLupaOverlay({
           drop.wasLockedId = null;
         }
 
-        drop.x += drop.vx;
-        drop.y += drop.vy;
+        clampVelocity();
+        drop.x += drop.vx * dt;
+        drop.y += drop.vy * dt;
 
         // Sprężyste odbicie od krawędzi ekranu z falowaniem kropli
         const pad = drop.r + 14;
@@ -477,20 +504,20 @@ export default function SprytoLupaOverlay({
         if (drop.x < pad) {
           drop.x = pad;
           drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vx) * 0.08);
-          drop.vx *= -0.58;
+          drop.vx = 0;
         } else if (drop.x > W - pad) {
           drop.x = W - pad;
           drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vx) * 0.08);
-          drop.vx *= -0.58;
+          drop.vx = 0;
         }
         if (drop.y < topPad) {
           drop.y = topPad;
           drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vy) * 0.08);
-          drop.vy *= -0.58;
+          drop.vy = 0;
         } else if (drop.y > H - botPad) {
           drop.y = H - botPad;
           drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vy) * 0.08);
-          drop.vy *= -0.58;
+          drop.vy = 0;
         }
       }
 
@@ -511,9 +538,9 @@ export default function SprytoLupaOverlay({
 
       if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
 
-      const now = performance.now();
-      if (now - lastHudUpdate > 100) {
-        lastHudUpdate = now;
+      const hudNow = performance.now();
+      if (hudNow - lastHudUpdate > 100) {
+        lastHudUpdate = hudNow;
         setSigmaDisplay(bestSigma.toFixed(2));
       }
 
@@ -773,6 +800,8 @@ export default function SprytoLupaOverlay({
         ref={canvasRef}
         style={{
           position: 'fixed',
+          left: 0,
+          top: 0,
           inset: 0,
           width: '100vw',
           height: '100vh',
@@ -1037,6 +1066,18 @@ export default function SprytoLupaOverlay({
           />
           <span style={{ textAlign: 'left' }}>Symulacja<br />światła</span>
         </button>
+        <span
+          aria-label="Wersja DropLens"
+          style={{
+            padding: '0 2px',
+            color: '#64748b',
+            fontFamily: 'ui-monospace, monospace',
+            fontSize: 10,
+            fontWeight: 700,
+          }}
+        >
+          v4.6-physics
+        </span>
       </div>
     </div>
   );
