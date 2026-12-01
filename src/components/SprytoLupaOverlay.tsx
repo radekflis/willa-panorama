@@ -34,6 +34,9 @@ export default function SprytoLupaOverlay({
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dropRef = useRef<HTMLDivElement | null>(null);
+  const dropInnerRef = useRef<HTMLDivElement | null>(null);
+  const dropLightRef = useRef<HTMLDivElement | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -144,7 +147,6 @@ export default function SprytoLupaOverlay({
       measureRingPoint: null as LupaPoint | null,
     };
 
-    const VERTS = 72;
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
@@ -391,10 +393,12 @@ export default function SprytoLupaOverlay({
         ctx.fill();
       }
 
-      // 72-wierzchołkowa kropla 3D
-      const speed = Math.hypot(drop.vx, drop.vy);
-      const moveAngle = Math.atan2(drop.vy, drop.vx);
-      const stretch = Math.min(0.16, speed * 0.0085);
+      const velocity = Math.hypot(drop.vx, drop.vy);
+      const angle = Math.atan2(drop.vy, drop.vx);
+      const stretch = velocity < 0.2 ? 0 : Math.min(velocity * 0.012, 0.35);
+      const scaleX = 1 + stretch;
+      const scaleY = 1 - stretch * 0.45;
+      const size = drop.r * 2;
 
       const lightAngle = simLightRef.current
         ? t * 0.7
@@ -402,74 +406,23 @@ export default function SprytoLupaOverlay({
           ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
           : -Math.PI * 0.72;
 
-      const pts: { x: number; y: number }[] = [];
-      for (let i = 0; i < VERTS; i++) {
-        const a = (i / VERTS) * Math.PI * 2;
-        const capillary =
-          Math.sin(a * 2 + t * 1.4) * 1.45 +
-          Math.cos(a * 3 - t * 1.9) * 1.0 +
-          Math.sin(a * 4 + t * 2.3) * 0.6;
-
-        const rel = a - moveAngle;
-        const motionDeform = Math.cos(rel * 2) * stretch * drop.r;
-
-        let dAngle = a - drop.indentAngle;
-        while (dAngle > Math.PI) dAngle -= Math.PI * 2;
-        while (dAngle < -Math.PI) dAngle += Math.PI * 2;
-        const indent =
-          drop.indentStrength * drop.r * 0.16 * Math.exp(-(dAngle * dAngle) / 0.18);
-        const bulge = drop.indentStrength * drop.r * 0.03;
-
-        const rad = drop.r + capillary + motionDeform - indent + bulge;
-        pts.push({
-          x: drop.x + Math.cos(a) * rad,
-          y: drop.y + Math.sin(a) * rad,
-        });
+      if (dropRef.current && dropInnerRef.current && dropLightRef.current) {
+        dropRef.current.style.width = `${size}px`;
+        dropRef.current.style.height = `${size}px`;
+        dropRef.current.style.transform = `translate3d(${drop.x - size / 2}px, ${drop.y - size / 2}px, 0) rotate(${angle}rad) scale(${scaleX}, ${scaleY})`;
+        dropRef.current.style.visibility = 'visible';
+        dropInnerRef.current.style.transform = `rotate(${-angle}rad)`;
+        dropLightRef.current.style.transform = `rotate(${lightAngle + Math.PI * 0.72}rad)`;
       }
 
       const traceDropPath = () => {
         ctx.beginPath();
-        for (let i = 0; i < VERTS; i++) {
-          const p0 = pts[i];
-          const p1 = pts[(i + 1) % VERTS];
-          const mx = (p0.x + p1.x) * 0.5;
-          const my = (p0.y + p1.y) * 0.5;
-          if (i === 0) ctx.moveTo(mx, my);
-          else ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
-        }
-        ctx.closePath();
+        ctx.ellipse(drop.x, drop.y, drop.r * scaleX, drop.r * scaleY, angle, 0, Math.PI * 2);
       };
 
-      // Cień kontaktowy + kaustyka na mapie
-      ctx.save();
-      ctx.shadowColor = 'rgba(10, 22, 32, 0.34)';
-      ctx.shadowBlur = 12;
-      ctx.shadowOffsetX = -Math.cos(lightAngle) * 4;
-      ctx.shadowOffsetY = -Math.sin(lightAngle) * 4 + 3;
-      traceDropPath();
-      ctx.fillStyle = 'rgba(215, 240, 255, 0.15)';
-      ctx.fill();
-      ctx.restore();
-
-      // Wnętrze 3D + blik kopuły + punkt wewnątrz kropli
       ctx.save();
       traceDropPath();
       ctx.clip();
-
-      const innerGrad = ctx.createRadialGradient(
-        drop.x + Math.cos(lightAngle) * drop.r * 0.35,
-        drop.y + Math.sin(lightAngle) * drop.r * 0.35,
-        drop.r * 0.06,
-        drop.x,
-        drop.y,
-        drop.r * 1.05
-      );
-      innerGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-      innerGrad.addColorStop(0.55, 'rgba(220, 245, 255, 0.07)');
-      innerGrad.addColorStop(0.88, 'rgba(14, 38, 56, 0.2)');
-      innerGrad.addColorStop(1, 'rgba(255, 255, 255, 0.48)');
-      ctx.fillStyle = innerGrad;
-      ctx.fillRect(drop.x - drop.r - 20, drop.y - drop.r - 20, (drop.r + 20) * 2, (drop.r + 20) * 2);
 
       if (drop.rippleT > 0) {
         ctx.beginPath();
@@ -492,23 +445,6 @@ export default function SprytoLupaOverlay({
         ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
       }
 
-      ctx.restore();
-
-      // Krawędź jubilerska łapiąca światło
-      ctx.save();
-      traceDropPath();
-      const rimGrad = ctx.createLinearGradient(
-        drop.x + Math.cos(lightAngle) * drop.r,
-        drop.y + Math.sin(lightAngle) * drop.r,
-        drop.x - Math.cos(lightAngle) * drop.r,
-        drop.y - Math.sin(lightAngle) * drop.r
-      );
-      rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-      rimGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.35)');
-      rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.75)');
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 2.3;
-      ctx.stroke();
       ctx.restore();
 
       animId = requestAnimationFrame(loop);
@@ -558,9 +494,49 @@ export default function SprytoLupaOverlay({
 
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none' }}>
+      <div
+        ref={dropRef}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          zIndex: 0,
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          border: 'none',
+          borderRadius: '50%',
+          overflow: 'hidden',
+          backdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
+          WebkitBackdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
+          boxShadow: 'inset 0 3px 10px rgba(255,255,255,0.55), inset 0 -6px 14px rgba(0,0,0,0.35), 0 14px 24px rgba(0,0,0,0.38)',
+        }}
+      >
+        <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
+          <div
+            ref={dropLightRef}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: 'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 28%, rgba(255,255,255,0.01) 62%, rgba(255,255,255,0.14) 100%)',
+            }}
+          >
+            <div style={{
+              position: 'absolute',
+              top: '16%',
+              left: '20%',
+              width: '20%',
+              height: '10%',
+              borderRadius: '50%',
+              background: 'rgba(255,255,255,0.65)',
+              transform: 'rotate(-35deg)',
+              filter: 'blur(1.5px)',
+            }} />
+          </div>
+        </div>
+      </div>
       <canvas
         ref={canvasRef}
-        style={{ width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
+        style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
       />
 
       {/* Górny pasek intencji + ΣA */}
