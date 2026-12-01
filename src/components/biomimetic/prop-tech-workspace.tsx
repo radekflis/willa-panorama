@@ -1,10 +1,15 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
-import { Mic, MicOff } from "lucide-react";
-import type { PropertyDetailData } from "./biomimetic-property-detail";
-import type { GeoIntentResult } from "@/app/api/geo/intent/route";
+import SprytoLupaOverlay, {
+  type IntentCategory,
+  type LupaPoint,
+} from "@/components/SprytoLupaOverlay";
+import {
+  BiomimeticPropertyDetail,
+  type PropertyDetailData,
+} from "./biomimetic-property-detail";
 
 export interface WorkspaceProperty extends PropertyDetailData {
   priceNumeric: number;
@@ -23,50 +28,109 @@ type RasterLayer = {
   note?: string;
   requiresGeeSetup?: boolean;
 };
-type SpeechResultEvent = { results: ArrayLike<ArrayLike<{ transcript: string }>> };
-type SpeechRecognitionLike = {
-  lang: string;
-  interimResults: boolean;
-  onresult: ((event: SpeechResultEvent) => void) | null;
-  onend: (() => void) | null;
-  onerror: (() => void) | null;
-  start: () => void;
-  stop: () => void;
+type LupaTarget = {
+  id: string;
+  label: string;
+  category: Exclude<IntentCategory, "all">;
+  lat: number;
+  lng: number;
+  actionType: LupaPoint["actionType"];
+  propertyId?: string;
+  layer?: LayerType;
 };
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
-const layers: Array<{ type: LayerType; label: string }> = [
-  { type: "macrostrat", label: "Geologia Macrostrat" },
-  { type: "alphaearth_similarity", label: "AlphaEarth 10×10m" },
-  { type: "sentinel2_minerals", label: "Minerały Sentinel-2" },
-  { type: "landsat9_thermal", label: "Termika Landsat-9" },
-];
 let loaderConfigured = false;
+const DEFAULT_POINT = { lat: 50.967, lng: 16.615 };
 
-function layerFromQuery(query: string): LayerType {
-  if (/alphaearth|embedding|podobieństw/i.test(query)) return "alphaearth_similarity";
-  if (/landsat|termik|ciepł|temperatur/i.test(query)) return "landsat9_thermal";
-  if (/sentinel|minerał|mied[zź]|żelaz/i.test(query)) return "sentinel2_minerals";
-  return "macrostrat";
-}
-
-export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
+export function PropTechWorkspace({ properties }: { properties: WorkspaceProperty[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<google.maps.Map | null>(null);
   const overlayRef = useRef<google.maps.ImageMapType | null>(null);
   const requestRef = useRef<AbortController | null>(null);
-  const speechRecognition = useRef<SpeechRecognitionLike | null>(null);
   const opacityRef = useRef(0.72);
-  const [query, setQuery] = useState("");
+  const projectLupaPointsRef = useRef<() => void>(() => {});
+  const propertiesRef = useRef(properties);
+  const lupaTargetsRef = useRef<LupaTarget[]>([]);
+  propertiesRef.current = properties;
   const [activeLayer, setActiveLayer] = useState<RasterLayer | null>(null);
   const [opacity, setOpacity] = useState(72);
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [lupaPoints, setLupaPoints] = useState<LupaPoint[]>([]);
+  const [selectedProperty, setSelectedProperty] = useState<WorkspaceProperty | null>(null);
+
+  const lupaTargets = useMemo<LupaTarget[]>(() => {
+    if (properties.length === 0) {
+      return [
+        {
+          id: "centrum-dzialki",
+          label: "Analiza działki",
+          category: "dzialki",
+          ...DEFAULT_POINT,
+          actionType: "layer",
+          layer: "macrostrat",
+        },
+        {
+          id: "centrum-energia",
+          label: "Energia terenu",
+          category: "energia",
+          ...DEFAULT_POINT,
+          actionType: "layer",
+          layer: "sentinel2_minerals",
+        },
+        {
+          id: "centrum-natura",
+          label: "Natura terenu",
+          category: "natura",
+          ...DEFAULT_POINT,
+          actionType: "layer",
+          layer: "alphaearth_similarity",
+        },
+      ];
+    }
+
+    return properties.flatMap((property) => [
+      {
+        id: `${property.id}-details`,
+        label: property.title,
+        category: "dzialki" as const,
+        lat: property.lat,
+        lng: property.lng,
+        actionType: "native" as const,
+        propertyId: property.id,
+      },
+      {
+        id: `${property.id}-energia`,
+        label: `Energia · ${property.title}`,
+        category: "energia" as const,
+        lat: property.lat,
+        lng: property.lng,
+        actionType: "layer" as const,
+        propertyId: property.id,
+        layer: "sentinel2_minerals" as const,
+      },
+      {
+        id: `${property.id}-natura`,
+        label: `Natura · ${property.title}`,
+        category: "natura" as const,
+        lat: property.lat,
+        lng: property.lng,
+        actionType: "layer" as const,
+        propertyId: property.id,
+        layer: "alphaearth_similarity" as const,
+      },
+    ]);
+  }, [properties]);
+  lupaTargetsRef.current = lupaTargets;
+
+  useEffect(() => {
+    projectLupaPointsRef.current();
+  }, [lupaTargets]);
 
   useEffect(() => {
     let cancelled = false;
+    let projectionCleanup = () => {};
     const key = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
     if (!key) {
       setNotice("Brak NEXT_PUBLIC_GOOGLE_MAPS_API_KEY. Mapa jest niedostępna.");
@@ -81,7 +145,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         const { Map } = await importLibrary("maps");
         if (cancelled || !containerRef.current) return;
         mapRef.current = new Map(containerRef.current, {
-          center: { lat: 50.967, lng: 16.615 },
+          center: DEFAULT_POINT,
           zoom: 12,
           mapTypeId: "satellite",
           tilt: 45,
@@ -89,6 +153,56 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
           mapTypeControl: false,
           fullscreenControl: false,
         });
+
+        const map = mapRef.current;
+        const projectionOverlay = new google.maps.OverlayView();
+        let projectionFrame = 0;
+        const projectPoints = () => {
+          projectionFrame = 0;
+          const projection = projectionOverlay.getProjection();
+          const container = containerRef.current;
+          if (!projection || !container) return;
+          const rect = container.getBoundingClientRect();
+          const points = lupaTargetsRef.current.flatMap((target) => {
+            const pixel = projection.fromLatLngToContainerPixel(
+              new google.maps.LatLng(target.lat, target.lng)
+            );
+            if (!pixel || !Number.isFinite(pixel.x) || !Number.isFinite(pixel.y)) return [];
+            return [{
+              id: target.id,
+              label: target.label,
+              category: target.category,
+              x: rect.left + pixel.x,
+              y: rect.top + pixel.y,
+              actionType: target.actionType,
+            }];
+          });
+          if (!cancelled) setLupaPoints(points);
+        };
+        const scheduleProjection = () => {
+          if (projectionFrame) cancelAnimationFrame(projectionFrame);
+          projectionFrame = requestAnimationFrame(projectPoints);
+        };
+        projectionOverlay.onAdd = scheduleProjection;
+        projectionOverlay.draw = scheduleProjection;
+        projectionOverlay.setMap(map);
+        projectLupaPointsRef.current = scheduleProjection;
+        const listeners = [
+          map.addListener("bounds_changed", scheduleProjection),
+          map.addListener("zoom_changed", scheduleProjection),
+          map.addListener("heading_changed", scheduleProjection),
+          map.addListener("tilt_changed", scheduleProjection),
+        ];
+        const resizeObserver = new ResizeObserver(scheduleProjection);
+        resizeObserver.observe(containerRef.current);
+        projectionCleanup = () => {
+          if (projectionFrame) cancelAnimationFrame(projectionFrame);
+          listeners.forEach((listener) => listener.remove());
+          resizeObserver.disconnect();
+          projectionOverlay.setMap(null);
+          projectLupaPointsRef.current = () => {};
+        };
+        scheduleProjection();
         setMapReady(true);
       } catch (error) {
         console.error("Nie udało się uruchomić mapy:", error);
@@ -99,7 +213,7 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     return () => {
       cancelled = true;
       requestRef.current?.abort();
-      speechRecognition.current?.stop();
+      projectionCleanup();
       mapRef.current?.overlayMapTypes.clear();
       mapRef.current = null;
       overlayRef.current = null;
@@ -116,7 +230,11 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
     setNotice(null);
   }
 
-  async function loadLayer(type: LayerType, point?: { lat: number; lng: number }, controller?: AbortController) {
+  const loadLayer = useCallback(async (
+    type: LayerType,
+    point?: { lat: number; lng: number },
+    controller?: AbortController
+  ) => {
     const map = mapRef.current;
     const center = point ?? map?.getCenter()?.toJSON();
     if (!map || !center) {
@@ -168,87 +286,25 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         setBusy(false);
       }
     }
-  }
+  }, []);
 
-  async function submitQuery(event: React.FormEvent) {
-    event.preventDefault();
-    const topic = query.trim();
-    const map = mapRef.current;
-    const center = map?.getCenter();
-    if (!topic || !map || !center) return;
-    requestRef.current?.abort();
-    const controller = new AbortController();
-    requestRef.current = controller;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const response = await fetch("/api/geo/intent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({ query: topic, currentLat: center.lat(), currentLng: center.lng() }),
-      });
-      const result: GeoIntentResult & { error?: string } = await response.json();
-      if (!response.ok) throw new Error(result.error || `Intencja: HTTP ${response.status}`);
-      if (controller.signal.aborted) return;
-      const target = { lat: result.targetLat, lng: result.targetLng };
-      map.setCenter(target);
-      map.setZoom(Math.max(2, Math.min(19, Math.round(Math.log2(40075016 / result.targetRange)))));
-      await loadLayer(layerFromQuery(topic), target, controller);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      console.error("Nie udało się rozpoznać intencji:", error);
-      setNotice(error instanceof Error ? error.message : "Nie udało się rozpoznać intencji.");
-    } finally {
-      if (requestRef.current === controller) {
-        requestRef.current = null;
-        setBusy(false);
-      }
-    }
-  }
-
-  function toggleDictation() {
-    if (speechRecognition.current) {
-      speechRecognition.current.stop();
-      speechRecognition.current = null;
-      setListening(false);
+  const activateLupaPoint = useCallback((point: LupaPoint) => {
+    const target = lupaTargetsRef.current.find((item) => item.id === point.id);
+    if (!target) return;
+    if (point.actionType === "native" && target.propertyId) {
+      const property = propertiesRef.current.find((item) => item.id === target.propertyId);
+      if (property) setSelectedProperty(property);
       return;
     }
-    const browserWindow = window as Window & {
-      SpeechRecognition?: SpeechRecognitionConstructor;
-      webkitSpeechRecognition?: SpeechRecognitionConstructor;
-    };
-    const Recognition = browserWindow.SpeechRecognition ?? browserWindow.webkitSpeechRecognition;
-    if (!Recognition) {
-      setNotice("Dyktowanie nie jest obsługiwane w tej przeglądarce.");
-      return;
+    if (point.actionType === "layer" && target.layer) {
+      void loadLayer(target.layer, { lat: target.lat, lng: target.lng });
     }
-    const recognition = new Recognition();
-    recognition.lang = "pl-PL";
-    recognition.interimResults = false;
-    recognition.onresult = (event) => {
-      const transcript = event.results[event.results.length - 1]?.[0]?.transcript;
-      if (transcript) setQuery((previous) => `${previous}${previous ? " " : ""}${transcript.trim()}`);
-    };
-    recognition.onend = () => {
-      speechRecognition.current = null;
-      setListening(false);
-    };
-    recognition.onerror = () => {
-      setNotice("Nie udało się rozpoznać mowy. Spróbuj ponownie.");
-      speechRecognition.current = null;
-      setListening(false);
-    };
-    speechRecognition.current = recognition;
-    setNotice(null);
-    setListening(true);
-    recognition.start();
-  }
+  }, [loadLayer]);
 
   return (
     <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
       <div ref={containerRef} className="absolute inset-0" aria-label="Mapa satelitarna" />
-      {(activeLayer || notice || busy) && <div className="absolute inset-x-0 top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
+      {(activeLayer || notice || busy) && <div className="absolute inset-x-0 top-14 z-40 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
         {activeLayer && <>
           <strong>{activeLayer.title}</strong>
           <span className="text-white/75">{activeLayer.source}</span>
@@ -270,20 +326,20 @@ export function PropTechWorkspace(_props: { properties: WorkspaceProperty[] }) {
         {busy && <span role="status">Ładowanie…</span>}
         {notice && <span role="status" className="text-amber-100">{notice}</span>}
       </div>}
-      <div className="pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 -translate-y-1/2">
-        <div className="bottle-crystal-lens pointer-events-auto flex min-h-[150px] w-[330px] max-w-[92vw] flex-col justify-between px-2 py-2 text-xs">
-          <div className="grid grid-cols-2 gap-1.5">
-            {layers.map((layer) => <button key={layer.type} type="button" disabled={!mapReady || (busy && layer.type !== "macrostrat")} onClick={() => void loadLayer(layer.type)} className="ruby-bottle-link flex min-h-9 justify-center rounded-full px-2 py-1 disabled:opacity-50">{layer.label}</button>)}
-          </div>
-          <form className="mt-3 flex items-center gap-1 border-t border-emerald-100/15 pt-1" onSubmit={submitQuery}>
-            <input autoFocus aria-label="Wpisz lub podyktuj intencję geograficzną" autoComplete="off" maxLength={1000} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Wpisz cel lub intencję…" className="min-w-0 flex-1 bg-transparent px-1 py-2 text-inherit outline-none" />
-            <button type="button" onClick={toggleDictation} aria-label={listening ? "Zatrzymaj dyktowanie" : "Dyktuj po polsku"} aria-pressed={listening} className="inline-flex size-9 items-center justify-center rounded-full hover:bg-white/10">
-              {listening ? <MicOff aria-hidden="true" size={17} /> : <Mic aria-hidden="true" size={17} />}
-            </button>
-            <button type="submit" disabled={!query.trim() || !mapReady || busy} className="rounded-full border border-emerald-100/30 px-3 py-2 font-semibold hover:bg-white/10 disabled:opacity-50">Go</button>
-          </form>
+      {mapReady && (
+        <SprytoLupaOverlay points={lupaPoints} onPointActivate={activateLupaPoint} />
+      )}
+      {selectedProperty && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedProperty(null)}
+        >
+          <BiomimeticPropertyDetail
+            property={selectedProperty}
+            onClose={() => setSelectedProperty(null)}
+          />
         </div>
-      </div>
+      )}
     </main>
   );
 }
