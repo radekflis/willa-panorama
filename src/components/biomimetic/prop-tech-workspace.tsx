@@ -41,7 +41,6 @@ type LupaTarget = {
 
 let loaderConfigured = false;
 const DEFAULT_POINT = { lat: 50.967, lng: 16.615 };
-const LAYERS_ENABLED = false;
 
 export function PropTechWorkspace({ properties }: { properties: WorkspaceProperty[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -62,8 +61,6 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
   const [selectedProperty, setSelectedProperty] = useState<WorkspaceProperty | null>(null);
 
   const lupaTargets = useMemo<LupaTarget[]>(() => {
-    if (!LAYERS_ENABLED) return [];
-
     if (properties.length === 0) {
       return [
         {
@@ -158,7 +155,6 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
         });
 
         const map = mapRef.current;
-        map.overlayMapTypes.clear();
         const projectionOverlay = new google.maps.OverlayView();
         let projectionFrame = 0;
         const projectPoints = () => {
@@ -240,15 +236,6 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
     controller?: AbortController
   ) => {
     const map = mapRef.current;
-    if (!LAYERS_ENABLED) {
-      requestRef.current?.abort();
-      requestRef.current = null;
-      map?.overlayMapTypes.clear();
-      overlayRef.current = null;
-      setActiveLayer(null);
-      setBusy(false);
-      return;
-    }
     const center = point ?? map?.getCenter()?.toJSON();
     if (!map || !center) {
       setNotice("Mapa nie jest jeszcze dostępna.");
@@ -302,7 +289,6 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
   }, []);
 
   const activateLupaPoint = useCallback((point: LupaPoint) => {
-    if (!LAYERS_ENABLED && point.actionType !== "native") return;
     const target = lupaTargetsRef.current.find((item) => item.id === point.id);
     if (!target) return;
     if (point.actionType === "native" && target.propertyId) {
@@ -316,50 +302,47 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
   }, [loadLayer]);
 
   return (
-    <>
-      <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
-        <div ref={containerRef} className="absolute inset-0" aria-label="Mapa satelitarna" />
-        {LAYERS_ENABLED && (activeLayer || notice || busy) && <div className="absolute inset-x-0 top-14 z-40 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
-          {activeLayer && <>
-            <strong>{activeLayer.title}</strong>
-            <span className="text-white/75">{activeLayer.source}</span>
-            <label className="flex items-center gap-1">
-              Przezroczystość
-              <input type="range" min="0" max="100" value={opacity} onChange={(event) => {
-                const value = Number(event.target.value);
-                setOpacity(value);
-                opacityRef.current = value / 100;
-                overlayRef.current?.setOpacity(value / 100);
-              }} aria-label="Przezroczystość warstwy" className="w-20" />
-              {opacity}%
-            </label>
-            <div className="flex flex-wrap gap-2" aria-label="Legenda">
-              {activeLayer.legend.map((item) => <span key={item.label} className="flex items-center gap-1"><i className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
-            </div>
-            <button type="button" onClick={closeLayer} className="rounded border border-white/30 px-2 py-1 hover:bg-white/10">Wyłącz warstwę</button>
-          </>}
-          {busy && <span role="status">Ładowanie…</span>}
-          {notice && <span role="status" className="text-amber-100">{notice}</span>}
-        </div>}
-        {selectedProperty && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
-            onClick={() => setSelectedProperty(null)}
-          >
-            <BiomimeticPropertyDetail
-              property={selectedProperty}
-              onClose={() => setSelectedProperty(null)}
-            />
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
+      <div ref={containerRef} className="absolute inset-0" aria-label="Mapa satelitarna" />
+      {(activeLayer || notice || busy) && <div className="absolute inset-x-0 top-14 z-40 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
+        {activeLayer && <>
+          <strong>{activeLayer.title}</strong>
+          <span className="text-white/75">{activeLayer.source}</span>
+          <label className="flex items-center gap-1">
+            Przezroczystość
+            <input type="range" min="0" max="100" value={opacity} onChange={(event) => {
+              const value = Number(event.target.value);
+              setOpacity(value);
+              opacityRef.current = value / 100;
+              overlayRef.current?.setOpacity(value / 100);
+            }} aria-label="Przezroczystość warstwy" className="w-20" />
+            {opacity}%
+          </label>
+          <div className="flex flex-wrap gap-2" aria-label="Legenda">
+            {activeLayer.legend.map((item) => <span key={item.label} className="flex items-center gap-1"><i className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
           </div>
-        )}
-      </main>
+          <button type="button" onClick={closeLayer} className="rounded border border-white/30 px-2 py-1 hover:bg-white/10">Wyłącz warstwę</button>
+        </>}
+        {busy && <span role="status">Ładowanie…</span>}
+        {notice && <span role="status" className="text-amber-100">{notice}</span>}
+      </div>}
       {mapReady && (
         <SprytoLupaOverlay
           points={lupaPoints}
-          mainMap={mapRef.current}
           onPointActivate={activateLupaPoint}
         />
       )}
-    </>
+      {selectedProperty && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedProperty(null)}
+        >
+          <BiomimeticPropertyDetail
+            property={selectedProperty}
+            onClose={() => setSelectedProperty(null)}
+          />
+        </div>
+      )}
+    </main>
   );
 }
