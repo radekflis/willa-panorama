@@ -8,7 +8,6 @@ export interface LupaPoint {
   id: string;
   label: string;
   category: Exclude<IntentCategory, 'all'>;
-  /** Pozycja punktu na ekranie w pikselach (z projekcji mapy) */
   x: number;
   y: number;
   actionType: 'layer' | 'link' | 'native';
@@ -16,112 +15,45 @@ export interface LupaPoint {
 }
 
 interface SprytoLupaOverlayProps {
-  points: LupaPoint[];
-  mainMap: google.maps.Map | null;
+  points?: LupaPoint[];
   onPointActivate?: (point: LupaPoint) => void;
-  /** Opcjonalnie: przekazanie kliknięcia w pusty teren mapy */
   onMapTap?: (x: number, y: number) => void;
 }
 
+const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
+  { id: 'p1', label: 'Działka 142/4 · 1.2 ha', category: 'dzialki', x: W * 0.28, y: H * 0.34, actionType: 'layer' },
+  { id: 'p2', label: 'BESS 200 MW · GPZ', category: 'energia', x: W * 0.68, y: H * 0.38, actionType: 'layer' },
+  { id: 'p3', label: 'Jezioro · Strefa NATURA', category: 'natura', x: W * 0.42, y: H * 0.66, actionType: 'native' },
+  { id: 'p4', label: 'Działka 88/1 · Rolna', category: 'dzialki', x: W * 0.74, y: H * 0.68, actionType: 'link', payload: 'https://geoportal.gov.pl' },
+  { id: 'p5', label: 'Linia 110 kV · Węzeł', category: 'energia', x: W * 0.24, y: H * 0.62, actionType: 'native' },
+];
+
 export default function SprytoLupaOverlay({
   points,
-  mainMap,
   onPointActivate,
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const lensRef = useRef<HTMLDivElement | null>(null);
-  const groundLightRef = useRef<HTMLDivElement | null>(null);
-  const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
-  const syncLensMapRef = useRef<(x: number, y: number, pressDepth: number) => void>(() => {});
-  const pressDepthRef = useRef(0);
   const [intent, setIntent] = useState<IntentCategory>('all');
-  const [edgeMode, setEdgeMode] = useState(true); // "Nad palcem" na krawędzi
+  const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
-  const [sigmaDisplay, setSigmaDisplay] = useState<string>('0.00');
-  const [activePointName, setActivePointName] = useState<string | null>(null);
+  const [simLight, setSimLight] = useState(false);
+  const [sigmaDisplay, setSigmaDisplay] = useState('0.00');
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  // Refy dla pętli fizyki 60fps
   const intentRef = useRef(intent);
   const edgeModeRef = useRef(edgeMode);
-  const pointsRef = useRef(points);
+  const simLightRef = useRef(simLight);
+  const pointsRef = useRef<LupaPoint[]>(points ?? []);
 
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
-  useEffect(() => { pointsRef.current = points; }, [points]);
-
-  // Stan żyroskopu
-  const gyroRef = useRef({ beta: 0, gamma: 0, active: false, hasEvent: false });
-
+  useEffect(() => { simLightRef.current = simLight; }, [simLight]);
   useEffect(() => {
-    const lensContainer = lensMapContainerRef.current;
-    if (!mainMap || !lensContainer) return;
+    if (points && points.length > 0) pointsRef.current = points;
+  }, [points]);
 
-    const lensMap = new google.maps.Map(lensContainer, {
-      center: mainMap.getCenter()?.toJSON() ?? { lat: 50.967, lng: 16.615 },
-      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 1),
-      mapTypeId: "satellite",
-      disableDefaultUI: true,
-      gestureHandling: "none",
-      clickableIcons: false,
-      keyboardShortcuts: false,
-      mapTypeControl: false,
-      streetViewControl: false,
-      fullscreenControl: false,
-      zoomControl: false,
-      rotateControl: false,
-      scaleControl: false,
-    });
-    const projectionOverlay = new google.maps.OverlayView();
-    projectionOverlay.setMap(mainMap);
-    let syncFrame = 0;
-    let pendingX = 0;
-    let pendingY = 0;
-
-    const synchronize = () => {
-      syncFrame = 0;
-      const projection = projectionOverlay.getProjection();
-      const mapDiv = mainMap.getDiv();
-      if (!projection || !mapDiv) return;
-      const mapRect = mapDiv.getBoundingClientRect();
-      const position = projection.fromContainerPixelToLatLng(
-        new google.maps.Point(pendingX - mapRect.left, pendingY - mapRect.top)
-      );
-      if (!position) return;
-      lensMap.setCenter(position);
-      const zoomBoost = pressDepthRef.current > 0.85
-        ? 4
-        : pressDepthRef.current > 0.65
-          ? 3
-          : pressDepthRef.current > 0.35
-            ? 2
-          : 1;
-      lensMap.setZoom(Math.min(21, (mainMap.getZoom() ?? 12) + zoomBoost));
-    };
-    const scheduleSync = (x: number, y: number, pressDepth: number) => {
-      pendingX = x;
-      pendingY = y;
-      pressDepthRef.current = pressDepth;
-      if (syncFrame) cancelAnimationFrame(syncFrame);
-      syncFrame = requestAnimationFrame(synchronize);
-    };
-    syncLensMapRef.current = scheduleSync;
-
-    const mainListeners = [
-      mainMap.addListener("bounds_changed", () => synchronize()),
-      mainMap.addListener("zoom_changed", () => synchronize()),
-      mainMap.addListener("heading_changed", () => synchronize()),
-      mainMap.addListener("tilt_changed", () => synchronize()),
-    ];
-
-    return () => {
-      mainListeners.forEach((listener) => listener.remove());
-      if (syncFrame) cancelAnimationFrame(syncFrame);
-      projectionOverlay.setMap(null);
-      syncLensMapRef.current = () => {};
-      google.maps.event.clearInstanceListeners(lensMap);
-    };
-  }, [mainMap]);
+  const gyroRef = useRef({ beta: 35, gamma: 0, active: false, hasEvent: false });
 
   const enableGyro = async () => {
     try {
@@ -138,12 +70,8 @@ export default function SprytoLupaOverlay({
       gyroRef.current.active = true;
       gyroRef.current.hasEvent = false;
       setGyroState('on');
-
-      // Diagnostyka iPadOS / iframe po 900ms
       setTimeout(() => {
-        if (!gyroRef.current.hasEvent) {
-          setGyroState('blocked');
-        }
+        if (!gyroRef.current.hasEvent) setGyroState('blocked');
       }, 900);
     } catch {
       setGyroState('blocked');
@@ -165,10 +93,7 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    const lens = lensRef.current;
-    const groundLight = groundLightRef.current;
-    const lensMapContainer = lensMapContainerRef.current;
-    if (!canvas || !lens || !groundLight || !lensMapContainer) return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -185,14 +110,15 @@ export default function SprytoLupaOverlay({
       canvas.style.width = `${W}px`;
       canvas.style.height = `${H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!points || points.length === 0) {
+        pointsRef.current = getDefaultPoints(W, H);
+      }
     };
     resize();
     window.addEventListener('resize', resize);
 
-    // Rozmiar kropli dopasowany do urządzenia (iPad vs smartfon)
     const getBaseRadius = () => (W < 640 ? 50 : 78);
 
-    // Fizyka kropli
     const drop = {
       x: W * 0.5,
       y: H * 0.5,
@@ -203,37 +129,26 @@ export default function SprytoLupaOverlay({
       targetY: null as number | null,
       dragging: false,
       pointerId: -1,
-      touchX: 0,
-      touchY: 0,
       lastX: 0,
       lastY: 0,
       downTime: 0,
       downX: 0,
       downY: 0,
-      pressure: 0.5,
-      pressing: false,
-      grabbedEdge: false,
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
+      rippleT: 0,
+      rippleX: 0,
+      rippleY: 0,
       lockedPoint: null as LupaPoint | null,
+      activeLayerPoint: null as LupaPoint | null,
+      measureRingPoint: null as LupaPoint | null,
     };
 
-    const surface = {
-      stretch: 0,
-      stretchVelocity: 0,
-      tremor: 0,
-      tremorVelocity: 0,
-    };
+    const VERTS = 72;
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
-    let previousTime = performance.now();
-    let previousVx = 0;
-    let previousVy = 0;
-    let pressDepth = 0;
-    let pressDepthVelocity = 0;
 
-    // Super Suma Asertywna (ΣA)
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
       const intentMatch =
@@ -241,9 +156,25 @@ export default function SprytoLupaOverlay({
       const proximity = Math.max(0, 1 - dist / (r * 2.4));
       const speed = Math.hypot(drop.vx, drop.vy);
       const calmFactor = Math.max(0.25, 1 - speed / 28);
-      // Wzór asertywny: wzmacnia zgodność intencji i bliskości
       const raw = intentMatch * 0.58 + proximity * 0.32 + calmFactor * 0.1;
       return Math.min(1, Math.max(0, raw * intentMatch + proximity * 0.25));
+    };
+
+    const triggerPointAction = (pt: LupaPoint) => {
+      if (onPointActivate) {
+        onPointActivate(pt);
+      }
+      if (pt.actionType === 'layer') {
+        drop.activeLayerPoint = drop.activeLayerPoint?.id === pt.id ? null : pt;
+        setStatusMsg(`WARSTWA: ${pt.label}`);
+      } else if (pt.actionType === 'native') {
+        drop.measureRingPoint = drop.measureRingPoint?.id === pt.id ? null : pt;
+        setStatusMsg(`POMIAR 100m/250m: ${pt.label}`);
+      } else if (pt.actionType === 'link') {
+        setStatusMsg(`LINK: ${pt.label}`);
+        if (pt.payload) window.open(pt.payload, '_blank', 'noopener,noreferrer');
+      }
+      setTimeout(() => setStatusMsg(null), 2600);
     };
 
     const onPointerDown = (e: PointerEvent) => {
@@ -251,28 +182,24 @@ export default function SprytoLupaOverlay({
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const dist = Math.hypot(px - drop.x, py - drop.y);
-      const hitRadius = drop.r + (edgeModeRef.current ? 42 : 16);
+      const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
 
       drop.downTime = performance.now();
       drop.downX = px;
       drop.downY = py;
 
       if (dist <= hitRadius) {
-        // Złapanie kropli lub kliknięcie w jej środek
         drop.dragging = true;
-        drop.pressing = true;
-        drop.grabbedEdge = dist > drop.r * 0.55;
-        drop.pressure = e.pressure || 0.5;
         drop.pointerId = e.pointerId;
         drop.targetX = null;
         drop.targetY = null;
-        drop.touchX = px;
-        drop.touchY = py;
         drop.lastX = px;
         drop.lastY = py;
+        drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
+        drop.indentStrength = 0.7;
         canvas.setPointerCapture(e.pointerId);
       } else {
-        // Tap-to-Glide: wołanie kropli w dowolny punkt mapy
+        // Tap-to-Glide
         drop.targetX = px;
         drop.targetY = py;
         onMapTap?.(px, py);
@@ -288,23 +215,18 @@ export default function SprytoLupaOverlay({
       const dx = px - drop.lastX;
       const dy = py - drop.lastY;
 
-      // Cel środka kropli: na krawędzi ("Nad palcem") lub pod palcem
       const desiredX = px;
-      const edgeLift = edgeModeRef.current && drop.grabbedEdge ? drop.r * 0.96 : 0;
-      const desiredY = py - edgeLift;
+      const desiredY = edgeModeRef.current ? py - drop.r * 0.96 : py;
 
       drop.vx = (desiredX - drop.x) * 0.34 + dx * 0.45;
       drop.vy = (desiredY - drop.y) * 0.34 + dy * 0.45;
       drop.x += drop.vx;
       drop.y += drop.vy;
 
-      drop.touchX = px;
-      drop.touchY = py;
       drop.lastX = px;
       drop.lastY = py;
       drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
-      drop.indentStrength = Math.min(1, drop.indentStrength + 0.25);
-      drop.pressure = e.pressure || drop.pressure;
+      drop.indentStrength = Math.min(1, drop.indentStrength + 0.22);
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -312,17 +234,17 @@ export default function SprytoLupaOverlay({
       const elapsed = performance.now() - drop.downTime;
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
 
-      // Krótkie kliknięcie w punkt wewnątrz kropli -> odpalenie scenariusza
       if (elapsed < 260 && moved < 10 && drop.lockedPoint) {
-        onPointActivate?.(drop.lockedPoint);
+        drop.rippleT = 1.0;
+        drop.rippleX = drop.downX;
+        drop.rippleY = drop.downY;
+        triggerPointAction(drop.lockedPoint);
       } else {
-        // Pchnięcie z bezwładnością
-        drop.vx *= 1.15;
-        drop.vy *= 1.15;
+        drop.vx *= 1.18;
+        drop.vy *= 1.18;
       }
 
       drop.dragging = false;
-      drop.pressing = false;
       drop.pointerId = -1;
     };
 
@@ -330,15 +252,11 @@ export default function SprytoLupaOverlay({
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
-    canvas.addEventListener('pointerleave', onPointerUp);
 
-    const loop = (time: number) => {
-      const dt = Math.min(1 / 30, Math.max(1 / 240, (time - previousTime) / 1000));
-      previousTime = time;
-      t += dt * 1.92;
+    const loop = () => {
+      t += 0.032;
       drop.r = getBaseRadius();
 
-      // 1. Ruch swobodny / Tap-to-Glide / Żyroskop
       if (!drop.dragging) {
         drop.indentStrength *= 0.84;
 
@@ -358,16 +276,14 @@ export default function SprytoLupaOverlay({
             drop.vy *= 0.86;
           }
         } else {
-          // Żyroskopowy poślizg
           if (gyroRef.current.active && gyroRef.current.hasEvent) {
             drop.vx += (gyroRef.current.gamma || 0) * 0.015;
-            drop.vy += ((gyroRef.current.beta || 0) - 35) * 0.015;
+            drop.vy += ((gyroRef.current.beta || 35) - 35) * 0.015;
           }
           drop.vx *= 0.945;
           drop.vy *= 0.945;
         }
 
-        // 2. Silnik Intencji & Super Sumy Asertywnej (ΣA)
         let bestPoint: LupaPoint | null = null;
         let bestSigma = 0;
 
@@ -385,23 +301,10 @@ export default function SprytoLupaOverlay({
         if (bestPoint && bestSigma > 0.52) {
           const dx = bestPoint.x - drop.x;
           const dy = bestPoint.y - drop.y;
-          const distance = Math.hypot(dx, dy);
           const pull = (bestSigma - 0.5) * 0.14;
           drop.vx = drop.vx * (1 - pull * 1.8) + dx * pull * 0.35;
           drop.vy = drop.vy * (1 - pull * 1.8) + dy * pull * 0.35;
-          drop.lockedPoint = distance < drop.r * 0.85 ? bestPoint : null;
-          if (drop.lockedPoint && distance < drop.r * 0.62) {
-            drop.targetX = null;
-            drop.targetY = null;
-            drop.vx *= 0.72;
-            drop.vy *= 0.72;
-            if (distance < 7) {
-              drop.x = bestPoint.x;
-              drop.y = bestPoint.y;
-              drop.vx *= 0.15;
-              drop.vy *= 0.15;
-            }
-          }
+          drop.lockedPoint = Math.hypot(dx, dy) < drop.r * 0.85 ? bestPoint : null;
         } else {
           drop.lockedPoint = null;
         }
@@ -409,119 +312,179 @@ export default function SprytoLupaOverlay({
         drop.x += drop.vx;
         drop.y += drop.vy;
 
-        // Odbicie od krawędzi ekranu
         const pad = drop.r + 12;
         if (drop.x < pad) { drop.x = pad; drop.vx *= -0.45; }
         if (drop.x > W - pad) { drop.x = W - pad; drop.vx *= -0.45; }
         if (drop.y < pad) { drop.y = pad; drop.vy *= -0.45; }
         if (drop.y > H - pad) { drop.y = H - pad; drop.vy *= -0.45; }
 
-        // Odświeżanie HUD co 120ms
         const now = performance.now();
         if (now - lastHudUpdate > 120) {
           lastHudUpdate = now;
           setSigmaDisplay(bestSigma.toFixed(2));
-          setActivePointName(drop.lockedPoint ? drop.lockedPoint.label : null);
         }
       }
 
+      if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
+
       ctx.clearRect(0, 0, W, H);
 
+      // Aktywna warstwa / pierścień pomiarowy na mapie
+      if (drop.activeLayerPoint) {
+        const p = drop.activeLayerPoint;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(p.x - 42, p.y - 28, 84, 56);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.18)';
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+      if (drop.measureRingPoint) {
+        const p = drop.measureRingPoint;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 55, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 110, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Punkty orientacyjne (delikatne kropki)
+      for (const p of pointsRef.current) {
+        const matched = intentRef.current === 'all' || p.category === intentRef.current;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, matched ? 5.5 : 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = matched ? 'rgba(16, 185, 129, 0.9)' : 'rgba(100, 116, 139, 0.45)';
+        ctx.fill();
+      }
+
+      // 72-wierzchołkowa kropla 3D
       const speed = Math.hypot(drop.vx, drop.vy);
-      const velocityChange = Math.hypot(drop.vx - previousVx, drop.vy - previousVy);
-      const previousSpeed = Math.hypot(previousVx, previousVy);
-      const directionDot = speed > 0.25 && previousSpeed > 0.25
-        ? (drop.vx * previousVx + drop.vy * previousVy) / (speed * previousSpeed)
-        : 1;
-      if (velocityChange > 3.2 || directionDot < -0.2) {
-        surface.tremorVelocity += Math.min(4.8, velocityChange * 0.09 + (1 - directionDot) * 0.85);
-      }
-      previousVx = drop.vx;
-      previousVy = drop.vy;
-
-      const pressElapsed = Math.max(0, time - drop.downTime - 120);
-      const pressureRate = drop.pressure > 0.5
-        ? 1 + (drop.pressure - 0.5) * 2.8
-        : 1;
-      const pressTarget = drop.dragging && drop.pressing
-        ? Math.min(1, pressElapsed / 1000 * pressureRate)
-        : 0;
-      const pressAcceleration = (pressTarget - pressDepth) * 96 - pressDepthVelocity * 16;
-      pressDepthVelocity += pressAcceleration * dt;
-      pressDepth = Math.max(0, Math.min(1, pressDepth + pressDepthVelocity * dt));
-      pressDepthRef.current = pressDepth;
-
-      const flow = Math.min(1, speed / 13);
-      const stretchTarget = flow * 0.19;
-      const surfaceStiffness = 185;
-      const surfaceDamping = 18;
-      const stretchAcceleration =
-        (stretchTarget - surface.stretch) * surfaceStiffness -
-        surface.stretchVelocity * surfaceDamping;
-      surface.stretchVelocity += stretchAcceleration * dt;
-      surface.stretch += surface.stretchVelocity * dt;
-
-      const tremorAcceleration =
-        -surface.tremor * 210 -
-        surface.tremorVelocity * 16;
-      surface.tremorVelocity += tremorAcceleration * dt;
-      surface.tremor += surface.tremorVelocity * dt;
-      const surfaceTremor = Math.max(-0.085, Math.min(0.085, surface.tremor * 0.024));
-
       const moveAngle = Math.atan2(drop.vy, drop.vx);
-      const directionX = Math.cos(moveAngle);
-      const directionY = Math.sin(moveAngle);
-      const breath =
-        Math.sin(t * 1.25) * 2.4 +
-        Math.sin(t * 0.72 + 1.8) * 0.9;
-      const tremorRadius = surfaceTremor * 82;
-      const directionalRadius = surface.stretch * 72;
-      const radiusValues = [
-        50 - directionX * directionalRadius - directionY * directionalRadius + breath + tremorRadius,
-        50 + directionX * directionalRadius - directionY * directionalRadius - breath - tremorRadius,
-        50 + directionX * directionalRadius + directionY * directionalRadius + breath + tremorRadius * 0.6,
-        50 - directionX * directionalRadius + directionY * directionalRadius - breath - tremorRadius * 0.6,
-        50 + directionY * directionalRadius - directionX * directionalRadius - tremorRadius * 0.5,
-        50 - directionY * directionalRadius + directionX * directionalRadius + tremorRadius * 0.5,
-        50 - directionY * directionalRadius - directionX * directionalRadius - tremorRadius,
-        50 + directionY * directionalRadius + directionX * directionalRadius + tremorRadius,
-      ].map((value) => `${Math.max(35, Math.min(65, value)).toFixed(2)}%`);
+      const stretch = Math.min(0.16, speed * 0.0085);
 
-      lens.style.width = `${drop.r * 2}px`;
-      lens.style.height = `${drop.r * 2}px`;
-      lens.style.borderRadius = `${radiusValues.slice(0, 4).join(' ')} / ${radiusValues.slice(4).join(' ')}`;
-      lens.style.transform = [
-        `translate3d(${drop.x}px, ${drop.y}px, 0)`,
-        'translate(-50%, -50%)',
-        'translateZ(0)',
-        `scaleX(${(1 + surface.stretch * Math.abs(directionX) * 1.08 + pressDepth * 0.09).toFixed(4)})`,
-        `scaleY(${(1 + surface.stretch * Math.abs(directionY) * 0.76 - surface.stretch * Math.abs(directionX) * 0.22 - pressDepth * 0.045 + Math.abs(surfaceTremor)).toFixed(4)})`,
-      ].join(' ');
-      groundLight.style.width = `${drop.r * 2.45}px`;
-      groundLight.style.height = `${drop.r * 2.45}px`;
-      groundLight.style.opacity = `${0.66 + pressDepth * 0.2}`;
-      groundLight.style.transform = [
-        `translate3d(${drop.x}px, ${drop.y}px, 0)`,
-        'translate(-50%, -50%)',
-        'translateZ(0)',
-      ].join(' ');
-      lensMapContainer.style.transform = `scale(${(1.08 + pressDepth * 1.72).toFixed(4)}) translateZ(0)`;
-      lensMapContainer.style.filter = `brightness(${(1.12 + pressDepth * 0.035).toFixed(3)}) contrast(1.04)`;
-      syncLensMapRef.current(drop.x, drop.y, pressDepth);
+      const lightAngle = simLightRef.current
+        ? t * 0.7
+        : gyroRef.current.hasEvent
+          ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
+          : -Math.PI * 0.72;
 
-      // Mikro-etykieta, gdy kropla stoi nad punktem
-      if (drop.lockedPoint) {
-        ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(255,255,255,0.9)';
-        ctx.shadowBlur = 4;
-        ctx.shadowOffsetY = 1;
-        ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < VERTS; i++) {
+        const a = (i / VERTS) * Math.PI * 2;
+        const capillary =
+          Math.sin(a * 2 + t * 1.4) * 1.45 +
+          Math.cos(a * 3 - t * 1.9) * 1.0 +
+          Math.sin(a * 4 + t * 2.3) * 0.6;
+
+        const rel = a - moveAngle;
+        const motionDeform = Math.cos(rel * 2) * stretch * drop.r;
+
+        let dAngle = a - drop.indentAngle;
+        while (dAngle > Math.PI) dAngle -= Math.PI * 2;
+        while (dAngle < -Math.PI) dAngle += Math.PI * 2;
+        const indent =
+          drop.indentStrength * drop.r * 0.16 * Math.exp(-(dAngle * dAngle) / 0.18);
+        const bulge = drop.indentStrength * drop.r * 0.03;
+
+        const rad = drop.r + capillary + motionDeform - indent + bulge;
+        pts.push({
+          x: drop.x + Math.cos(a) * rad,
+          y: drop.y + Math.sin(a) * rad,
+        });
       }
+
+      const traceDropPath = () => {
+        ctx.beginPath();
+        for (let i = 0; i < VERTS; i++) {
+          const p0 = pts[i];
+          const p1 = pts[(i + 1) % VERTS];
+          const mx = (p0.x + p1.x) * 0.5;
+          const my = (p0.y + p1.y) * 0.5;
+          if (i === 0) ctx.moveTo(mx, my);
+          else ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
+        }
+        ctx.closePath();
+      };
+
+      // Cień kontaktowy + kaustyka na mapie
+      ctx.save();
+      ctx.shadowColor = 'rgba(10, 22, 32, 0.34)';
+      ctx.shadowBlur = 12;
+      ctx.shadowOffsetX = -Math.cos(lightAngle) * 4;
+      ctx.shadowOffsetY = -Math.sin(lightAngle) * 4 + 3;
+      traceDropPath();
+      ctx.fillStyle = 'rgba(215, 240, 255, 0.15)';
+      ctx.fill();
+      ctx.restore();
+
+      // Wnętrze 3D + blik kopuły + punkt wewnątrz kropli
+      ctx.save();
+      traceDropPath();
+      ctx.clip();
+
+      const innerGrad = ctx.createRadialGradient(
+        drop.x + Math.cos(lightAngle) * drop.r * 0.35,
+        drop.y + Math.sin(lightAngle) * drop.r * 0.35,
+        drop.r * 0.06,
+        drop.x,
+        drop.y,
+        drop.r * 1.05
+      );
+      innerGrad.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+      innerGrad.addColorStop(0.55, 'rgba(220, 245, 255, 0.07)');
+      innerGrad.addColorStop(0.88, 'rgba(14, 38, 56, 0.2)');
+      innerGrad.addColorStop(1, 'rgba(255, 255, 255, 0.48)');
+      ctx.fillStyle = innerGrad;
+      ctx.fillRect(drop.x - drop.r - 20, drop.y - drop.r - 20, (drop.r + 20) * 2, (drop.r + 20) * 2);
+
+      if (drop.rippleT > 0) {
+        ctx.beginPath();
+        ctx.arc(drop.rippleX, drop.rippleY, (1 - drop.rippleT) * drop.r * 0.9, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 255, 255, ${drop.rippleT * 0.9})`;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+
+      if (drop.lockedPoint) {
+        ctx.beginPath();
+        ctx.arc(drop.lockedPoint.x, drop.lockedPoint.y, 16 + Math.sin(t * 4) * 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.95)';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.textAlign = 'center';
+        ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
+      }
+
+      ctx.restore();
+
+      // Krawędź jubilerska łapiąca światło
+      ctx.save();
+      traceDropPath();
+      const rimGrad = ctx.createLinearGradient(
+        drop.x + Math.cos(lightAngle) * drop.r,
+        drop.y + Math.sin(lightAngle) * drop.r,
+        drop.x - Math.cos(lightAngle) * drop.r,
+        drop.y - Math.sin(lightAngle) * drop.r
+      );
+      rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      rimGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.35)');
+      rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.75)');
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+      ctx.restore();
 
       animId = requestAnimationFrame(loop);
     };
@@ -535,125 +498,76 @@ export default function SprytoLupaOverlay({
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
-      canvas.removeEventListener('pointerleave', onPointerUp);
     };
-  }, [onMapTap, onPointActivate]);
+  }, [onMapTap, onPointActivate, points]);
+
+  const pillStyle: React.CSSProperties = {
+    pointerEvents: 'auto',
+    position: 'fixed',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 6,
+    padding: '6px 12px',
+    borderRadius: 9999,
+    background: 'rgba(255,255,255,0.88)',
+    backdropFilter: 'blur(10px)',
+    border: '1px solid rgba(226,232,240,0.9)',
+    boxShadow: '0 4px 14px rgba(15,23,42,0.08)',
+    fontSize: 12,
+    fontFamily: 'system-ui, sans-serif',
+    zIndex: 50,
+  };
+
+  const btnStyle = (active: boolean): React.CSSProperties => ({
+    border: 'none',
+    borderRadius: 9999,
+    padding: '4px 10px',
+    cursor: 'pointer',
+    fontWeight: 600,
+    fontSize: 12,
+    background: active ? '#0f172a' : 'rgba(241,245,249,0.9)',
+    color: active ? '#ffffff' : '#334155',
+  });
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 select-none">
-      <div
-        ref={groundLightRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-10"
-        style={{
-          width: 382,
-          height: 382,
-          background:
-            'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(220,252,231,0.14) 55%, transparent 78%)',
-          filter: 'blur(9px)',
-          mixBlendMode: 'screen',
-          opacity: 0.68,
-          transformOrigin: '50% 50%',
-          willChange: 'transform',
-        }}
-      />
-
-      <div
-        ref={lensRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-20 overflow-hidden"
-        style={{
-          width: 156,
-          height: 156,
-          border: 'none',
-          outline: 'none',
-          borderRadius: '50%',
-          background: 'transparent',
-          overflow: 'hidden',
-          isolation: 'isolate',
-          boxShadow:
-            '6px 14px 22px rgba(0,0,0,0.42), inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
-          transform: 'translateZ(0)',
-          transformOrigin: '50% 50%',
-          WebkitMaskImage: '-webkit-radial-gradient(white, black)',
-          willChange: 'transform, border-radius, width, height',
-        }}
-      >
-        <div
-          ref={lensMapContainerRef}
-          className="pointer-events-none absolute inset-[-6%]"
-          style={{
-            transform: 'scale(1.08) translateZ(0)',
-            transformOrigin: '50% 50%',
-            filter: 'brightness(1.12) contrast(1.04)',
-            WebkitMaskImage: '-webkit-radial-gradient(white, black)',
-          }}
-        />
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 48%, transparent 53%, rgba(2,12,9,0.05) 67%, rgba(1,8,6,0.28) 100%)',
-            boxShadow:
-              'inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
-          }}
-        />
-      </div>
-
+    <div style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none' }}>
       <canvas
         ref={canvasRef}
-        className="pointer-events-auto relative z-30 h-full w-full touch-none"
+        style={{ width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
       />
 
       {/* Górny pasek intencji + ΣA */}
-      <div className="pointer-events-auto fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md">
+      <div style={{ ...pillStyle, top: 12 }}>
         {(['all', 'dzialki', 'energia', 'natura'] as IntentCategory[]).map((cat) => (
-          <button
-            style={{ border: 'none', outline: 'none' }}
-            key={cat}
-            onClick={() => setIntent(cat)}
-            className={`rounded-full px-2.5 py-1 font-medium transition ${
-              intent === cat
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
+          <button key={cat} onClick={() => setIntent(cat)} style={btnStyle(intent === cat)}>
             {cat === 'all' ? 'Wszystkie' : cat.charAt(0).toUpperCase() + cat.slice(1)}
           </button>
         ))}
-        <span className="ml-1 font-mono text-[11px] text-emerald-700">
+        <span style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, color: '#047857', marginLeft: 4 }}>
           ΣA {sigmaDisplay}
         </span>
-        {activePointName && (
-          <span
-            className="hidden font-mono text-[11px] text-slate-600 sm:inline"
-            style={{ textShadow: '0 1px 3px rgba(255,255,255,0.9)' }}
-          >
-            · {activePointName}
-          </span>
-        )}
       </div>
 
+      {/* Komunikat po kliknięciu punktu wewnątrz kropli */}
+      {statusMsg && (
+        <div style={{ ...pillStyle, top: 56, background: '#0f172a', color: '#fff', border: 'none' }}>
+          {statusMsg}
+        </div>
+      )}
+
       {/* Dolny pasek sterowania */}
-      <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/85 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md">
-        <button
-          style={{ border: 'none', outline: 'none' }}
-          onClick={() => setEdgeMode((v) => !v)}
-          className={`rounded-full px-3 py-1 font-medium ${
-            edgeMode ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-          }`}
-        >
+      <div style={{ ...pillStyle, bottom: 16 }}>
+        <button onClick={() => setEdgeMode((v) => !v)} style={btnStyle(edgeMode)}>
           Nad palcem: {edgeMode ? 'ON' : 'OFF'}
         </button>
-
-        <button
-          style={{ border: 'none', outline: 'none' }}
-          onClick={enableGyro}
-          className="rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-800 hover:bg-slate-200"
-        >
+        <button onClick={enableGyro} style={btnStyle(gyroState === 'on')}>
           Żyroskop: {gyroState === 'on' ? 'ON' : gyroState === 'blocked' ? 'Zablok.' : 'OFF'}
         </button>
-
+        <button onClick={() => setSimLight((v) => !v)} style={btnStyle(simLight)}>
+          Światło
+        </button>
       </div>
     </div>
   );
