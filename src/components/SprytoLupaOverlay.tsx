@@ -177,12 +177,16 @@ export default function SprytoLupaOverlay({
       setTimeout(() => setStatusMsg(null), 2600);
     };
 
+    let mapPointerId: number | null = null;
+
     const onPointerDown = (e: PointerEvent) => {
+      if (mapPointerId !== null) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
       const dist = Math.hypot(px - drop.x, py - drop.y);
       const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
+      if (drop.dragging && dist > hitRadius) return;
 
       drop.downTime = performance.now();
       drop.downX = px;
@@ -200,13 +204,21 @@ export default function SprytoLupaOverlay({
         canvas.setPointerCapture(e.pointerId);
       } else {
         // Tap-to-Glide
+        mapPointerId = e.pointerId;
         drop.targetX = px;
         drop.targetY = py;
+        canvas.setPointerCapture(e.pointerId);
         onMapTap?.(px, py);
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerId === mapPointerId) {
+        const rect = canvas.getBoundingClientRect();
+        drop.targetX = e.clientX - rect.left;
+        drop.targetY = e.clientY - rect.top;
+        return;
+      }
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
@@ -230,6 +242,15 @@ export default function SprytoLupaOverlay({
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerId === mapPointerId) {
+        if (e.type === 'pointerup') {
+          const rect = canvas.getBoundingClientRect();
+          drop.targetX = e.clientX - rect.left;
+          drop.targetY = e.clientY - rect.top;
+        }
+        mapPointerId = null;
+        return;
+      }
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
       const elapsed = performance.now() - drop.downTime;
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
