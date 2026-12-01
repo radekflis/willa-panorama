@@ -28,6 +28,8 @@ export default function SprytoLupaOverlay({
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lensRef = useRef<HTMLDivElement | null>(null);
+  const reflectionRef = useRef<HTMLDivElement | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true); // "Nad palcem" na krawędzi
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -91,7 +93,9 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const lens = lensRef.current;
+    const reflection = reflectionRef.current;
+    if (!canvas || !lens || !reflection) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -141,10 +145,18 @@ export default function SprytoLupaOverlay({
       lockedPoint: null as LupaPoint | null,
     };
 
-    const VERTS = 72;
+    const surface = {
+      stretch: 0,
+      stretchVelocity: 0,
+      tremor: 0,
+      tremorVelocity: 0,
+    };
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
+    let previousTime = performance.now();
+    let previousVx = 0;
+    let previousVy = 0;
 
     // Super Suma Asertywna (ΣA)
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
@@ -241,8 +253,10 @@ export default function SprytoLupaOverlay({
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
 
-    const loop = () => {
-      t += 0.032;
+    const loop = (time: number) => {
+      const dt = Math.min(1 / 30, Math.max(1 / 240, (time - previousTime) / 1000));
+      previousTime = time;
+      t += dt * 1.92;
       drop.r = getBaseRadius();
 
       // 1. Ruch swobodny / Tap-to-Glide / Żyroskop
@@ -321,12 +335,37 @@ export default function SprytoLupaOverlay({
 
       if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
 
-      // 3. Rysowanie 72-wierzchołkowej kropli 3D
       ctx.clearRect(0, 0, W, H);
 
       const speed = Math.hypot(drop.vx, drop.vy);
       const moveAngle = Math.atan2(drop.vy, drop.vx);
-      const stretch = Math.min(0.16, speed * 0.0085);
+      const velocityChange = Math.hypot(drop.vx - previousVx, drop.vy - previousVy);
+      const previousSpeed = Math.hypot(previousVx, previousVy);
+      const directionDot = speed > 0.25 && previousSpeed > 0.25
+        ? (drop.vx * previousVx + drop.vy * previousVy) / (speed * previousSpeed)
+        : 1;
+      if (velocityChange > 3.2 || directionDot < -0.2) {
+        surface.tremorVelocity += Math.min(4.8, velocityChange * 0.09 + (1 - directionDot) * 0.85);
+      }
+      previousVx = drop.vx;
+      previousVy = drop.vy;
+
+      const flow = Math.min(1, speed / 16);
+      const stretchTarget = flow * 0.105;
+      const surfaceStiffness = 150;
+      const surfaceDamping = 19;
+      const stretchAcceleration =
+        (stretchTarget - surface.stretch) * surfaceStiffness -
+        surface.stretchVelocity * surfaceDamping;
+      surface.stretchVelocity += stretchAcceleration * dt;
+      surface.stretch += surface.stretchVelocity * dt;
+
+      const tremorAcceleration =
+        -surface.tremor * 175 -
+        surface.tremorVelocity * 17;
+      surface.tremorVelocity += tremorAcceleration * dt;
+      surface.tremor += surface.tremorVelocity * dt;
+      const surfaceTremor = Math.max(-0.055, Math.min(0.055, surface.tremor * 0.018));
 
       // Kąt wirtualnego światła (żyroskop lub symulacja)
       const lightAngle = simLightRef.current
@@ -335,122 +374,65 @@ export default function SprytoLupaOverlay({
           ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
           : -Math.PI * 0.72;
 
-      const pts: { x: number; y: number }[] = [];
-      for (let i = 0; i < VERTS; i++) {
-        const a = (i / VERTS) * Math.PI * 2;
-        // Ciągły, żywy morphing kapilarny (nawet w spoczynku)
-        const capillary =
-          Math.sin(a * 2 + t * 1.4) * 1.35 +
-          Math.cos(a * 3 - t * 1.9) * 0.95 +
-          Math.sin(a * 4 + t * 2.3) * 0.55;
+      const directionX = Math.cos(moveAngle);
+      const directionY = Math.sin(moveAngle);
+      const breath = Math.sin(t * 1.35) * 2.2;
+      const tremorRadius = surfaceTremor * 100;
+      const directionalRadius = surface.stretch * 72;
+      const radiusValues = [
+        50 - directionX * directionalRadius - directionY * directionalRadius + breath + tremorRadius,
+        50 + directionX * directionalRadius - directionY * directionalRadius - breath - tremorRadius,
+        50 + directionX * directionalRadius + directionY * directionalRadius + breath + tremorRadius * 0.6,
+        50 - directionX * directionalRadius + directionY * directionalRadius - breath - tremorRadius * 0.6,
+        50 + directionY * directionalRadius - directionX * directionalRadius - tremorRadius * 0.5,
+        50 - directionY * directionalRadius + directionX * directionalRadius + tremorRadius * 0.5,
+        50 - directionY * directionalRadius - directionX * directionalRadius - tremorRadius,
+        50 + directionY * directionalRadius + directionX * directionalRadius + tremorRadius,
+      ].map((value) => `${Math.max(40, Math.min(60, value)).toFixed(2)}%`);
 
-        // Rozciągnięcie wzdłuż ruchu (zachowanie objętości)
-        const rel = a - moveAngle;
-        const motionDeform = Math.cos(rel * 2) * stretch * drop.r;
+      lens.style.width = `${drop.r * 2}px`;
+      lens.style.height = `${drop.r * 2}px`;
+      lens.style.borderRadius = `${radiusValues.slice(0, 4).join(' ')} / ${radiusValues.slice(4).join(' ')}`;
+      lens.style.transform = [
+        `translate3d(${drop.x}px, ${drop.y}px, 0)`,
+        'translate(-50%, -50%)',
+        `rotate(${moveAngle}rad)`,
+        `scaleX(${(1 + surface.stretch).toFixed(4)})`,
+        `scaleY(${(1 - surface.stretch * 0.58 + Math.abs(surfaceTremor)).toFixed(4)})`,
+      ].join(' ');
 
-        // Fizyczne wgniecenie krawędzi od palca (Gauss)
-        let dAngle = a - drop.indentAngle;
-        while (dAngle > Math.PI) dAngle -= Math.PI * 2;
-        while (dAngle < -Math.PI) dAngle += Math.PI * 2;
-        const indent =
-          drop.indentStrength *
-          drop.r *
-          0.16 *
-          Math.exp(-(dAngle * dAngle) / 0.18);
-        const bulge = drop.indentStrength * drop.r * 0.03;
-
-        const rad = drop.r + capillary + motionDeform - indent + bulge;
-        pts.push({
-          x: drop.x + Math.cos(a) * rad,
-          y: drop.y + Math.sin(a) * rad,
-        });
-      }
-
-      const traceDropPath = () => {
-        ctx.beginPath();
-        for (let i = 0; i < VERTS; i++) {
-          const p0 = pts[i];
-          const p1 = pts[(i + 1) % VERTS];
-          const mx = (p0.x + p1.x) * 0.5;
-          const my = (p0.y + p1.y) * 0.5;
-          if (i === 0) ctx.moveTo(mx, my);
-          else ctx.quadraticCurveTo(p0.x, p0.y, mx, my);
-        }
-        ctx.closePath();
-      };
-
-      // Ciasny cień kontaktowy na mapie (kropla płynie PO mapie, nie leci)
-      ctx.save();
-      ctx.shadowColor = 'rgba(10, 22, 32, 0.32)';
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetX = -Math.cos(lightAngle) * 5;
-      ctx.shadowOffsetY = -Math.sin(lightAngle) * 5 + 3;
-      traceDropPath();
-      ctx.fillStyle = 'rgba(215, 240, 255, 0.14)';
-      ctx.fill();
-      ctx.restore();
-
-      // Wnętrze soczewki 3D + kaustyka
-      ctx.save();
-      traceDropPath();
-      ctx.clip();
-
-      const innerGrad = ctx.createRadialGradient(
-        drop.x + Math.cos(lightAngle) * drop.r * 0.35,
-        drop.y + Math.sin(lightAngle) * drop.r * 0.35,
-        drop.r * 0.08,
-        drop.x,
-        drop.y,
-        drop.r * 1.05
-      );
-      innerGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-      innerGrad.addColorStop(0.55, 'rgba(220, 245, 255, 0.06)');
-      innerGrad.addColorStop(0.88, 'rgba(14, 38, 56, 0.18)');
-      innerGrad.addColorStop(1, 'rgba(255, 255, 255, 0.45)');
-      ctx.fillStyle = innerGrad;
-      ctx.fillRect(drop.x - drop.r - 20, drop.y - drop.r - 20, (drop.r + 20) * 2, (drop.r + 20) * 2);
+      const lightX = 50 + Math.cos(lightAngle) * 18;
+      const lightY = 31 + Math.sin(lightAngle) * 10;
+      reflection.style.background = `radial-gradient(ellipse at ${lightX.toFixed(1)}% ${lightY.toFixed(1)}%, rgba(255,255,255,0.34) 0%, rgba(219,255,245,0.14) 24%, rgba(255,255,255,0) 58%)`;
+      reflection.style.transform = `rotate(${-moveAngle}rad) translate(${(gyroRef.current.gamma || 0) * 0.08}px, ${(gyroRef.current.beta || 0) * 0.015}px)`;
 
       // Fala po kliknięciu punktu wewnątrz kropli
       if (drop.rippleT > 0) {
+        const rippleRadius = Math.max(8, (1 - drop.rippleT) * drop.r * 0.9);
+        const ripple = ctx.createRadialGradient(
+          drop.rippleX,
+          drop.rippleY,
+          rippleRadius * 0.55,
+          drop.rippleX,
+          drop.rippleY,
+          rippleRadius
+        );
+        ripple.addColorStop(0, 'rgba(255,255,255,0)');
+        ripple.addColorStop(0.72, `rgba(255,255,255,${drop.rippleT * 0.12})`);
+        ripple.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = ripple;
         ctx.beginPath();
-        ctx.arc(drop.rippleX, drop.rippleY, (1 - drop.rippleT) * drop.r * 0.9, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${drop.rippleT * 0.85})`;
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        ctx.arc(drop.rippleX, drop.rippleY, rippleRadius, 0, Math.PI * 2);
+        ctx.fill();
       }
 
-      // Wewnętrzny pierścień i mikro-etykieta, gdy kropla stoi nad punktem
+      // Mikro-etykieta, gdy kropla stoi nad punktem
       if (drop.lockedPoint) {
-        ctx.beginPath();
-        ctx.arc(drop.lockedPoint.x, drop.lockedPoint.y, 16 + Math.sin(t * 4) * 2, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-
         ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
         ctx.textAlign = 'center';
         ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
       }
-
-      ctx.restore();
-
-      // Krawędź jubilerska łapiąca wirtualne światło
-      ctx.save();
-      traceDropPath();
-      const rimGrad = ctx.createLinearGradient(
-        drop.x + Math.cos(lightAngle) * drop.r,
-        drop.y + Math.sin(lightAngle) * drop.r,
-        drop.x - Math.cos(lightAngle) * drop.r,
-        drop.y - Math.sin(lightAngle) * drop.r
-      );
-      rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
-      rimGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.35)');
-      rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.72)');
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-      ctx.restore();
 
       animId = requestAnimationFrame(loop);
     };
@@ -469,16 +451,81 @@ export default function SprytoLupaOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 select-none">
-      {/* Warstwa kropli 3D */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute h-0 w-0"
+        width="0"
+        height="0"
+      >
+        <defs>
+          <filter id="crystal-lens-refract" x="-12%" y="-12%" width="124%" height="124%">
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency="0.014 0.022"
+              numOctaves="2"
+              seed="8"
+              result="lensNoise"
+            />
+            <feDisplacementMap
+              in="SourceGraphic"
+              in2="lensNoise"
+              scale="2.4"
+              xChannelSelector="R"
+              yChannelSelector="G"
+            />
+          </filter>
+        </defs>
+      </svg>
+
+      <div
+        ref={lensRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed left-0 top-0 z-20 overflow-hidden"
+        style={{
+          width: 156,
+          height: 156,
+          border: 'none',
+          outline: 'none',
+          background:
+            'radial-gradient(circle at 35% 30%, rgba(255,255,255,0.14), rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.09) 100%)',
+          boxShadow:
+            'inset 0 1px 2px rgba(255,255,255,0.55), inset 0 -3px 8px rgba(255,255,255,0.18), inset 0 0 16px rgba(167,243,208,0.12), 0 12px 28px rgba(0,0,0,0.32), 0 0 26px rgba(220,252,231,0.18)',
+          backdropFilter: 'brightness(1.08) contrast(1.05) saturate(1.06) blur(0)',
+          WebkitBackdropFilter: 'brightness(1.08) contrast(1.05) saturate(1.06) blur(0)',
+          filter: 'url(#crystal-lens-refract)',
+          transformOrigin: '50% 50%',
+          willChange: 'transform, border-radius, width, height',
+        }}
+      >
+        <div
+          ref={reflectionRef}
+          className="pointer-events-none absolute inset-[-12%]"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 30%, rgba(255,255,255,0.34) 0%, rgba(219,255,245,0.14) 24%, rgba(255,255,255,0) 58%)',
+            opacity: 0.9,
+            willChange: 'transform, background',
+          }}
+        />
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(145deg, rgba(255,255,255,0.1), transparent 36%, transparent 68%, rgba(255,255,255,0.055))',
+          }}
+        />
+      </div>
+
       <canvas
         ref={canvasRef}
-        className="pointer-events-auto h-full w-full touch-none"
+        className="pointer-events-auto relative z-30 h-full w-full touch-none"
       />
 
       {/* Górny pasek intencji + ΣA */}
-      <div className="pointer-events-auto fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-slate-200/70 bg-white/85 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md">
+      <div className="pointer-events-auto fixed left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md">
         {(['all', 'dzialki', 'energia', 'natura'] as IntentCategory[]).map((cat) => (
           <button
+            style={{ border: 'none', outline: 'none' }}
             key={cat}
             onClick={() => setIntent(cat)}
             className={`rounded-full px-2.5 py-1 font-medium transition ${
@@ -501,8 +548,9 @@ export default function SprytoLupaOverlay({
       </div>
 
       {/* Dolny pasek sterowania */}
-      <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-200/70 bg-white/85 px-3 py-1.5 text-xs shadow-sm backdrop-blur-md">
+      <div className="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/85 px-3 py-1.5 text-xs shadow-lg backdrop-blur-md">
         <button
+          style={{ border: 'none', outline: 'none' }}
           onClick={() => setEdgeMode((v) => !v)}
           className={`rounded-full px-3 py-1 font-medium ${
             edgeMode ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
@@ -512,6 +560,7 @@ export default function SprytoLupaOverlay({
         </button>
 
         <button
+          style={{ border: 'none', outline: 'none' }}
           onClick={enableGyro}
           className="rounded-full bg-slate-100 px-3 py-1 font-medium text-slate-800 hover:bg-slate-200"
         >
@@ -519,6 +568,7 @@ export default function SprytoLupaOverlay({
         </button>
 
         <button
+          style={{ border: 'none', outline: 'none' }}
           onClick={() => setSimLight((v) => !v)}
           className={`rounded-full px-3 py-1 font-medium ${
             simLight ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700'
