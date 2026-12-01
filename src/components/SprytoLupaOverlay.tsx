@@ -17,6 +17,7 @@ export interface LupaPoint {
 
 interface SprytoLupaOverlayProps {
   points: LupaPoint[];
+  mainMap: google.maps.Map | null;
   onPointActivate?: (point: LupaPoint) => void;
   /** Opcjonalnie: przekazanie kliknięcia w pusty teren mapy */
   onMapTap?: (x: number, y: number) => void;
@@ -24,12 +25,17 @@ interface SprytoLupaOverlayProps {
 
 export default function SprytoLupaOverlay({
   points,
+  mainMap,
   onPointActivate,
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lensRef = useRef<HTMLDivElement | null>(null);
-  const reflectionRef = useRef<HTMLDivElement | null>(null);
+  const causticRef = useRef<HTMLDivElement | null>(null);
+  const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const primaryReflectionRef = useRef<HTMLDivElement | null>(null);
+  const secondaryReflectionRef = useRef<HTMLDivElement | null>(null);
+  const syncLensMapRef = useRef<(x: number, y: number) => void>(() => {});
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true); // "Nad palcem" na krawędzi
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -50,6 +56,68 @@ export default function SprytoLupaOverlay({
 
   // Stan żyroskopu
   const gyroRef = useRef({ beta: 0, gamma: 0, active: false, hasEvent: false });
+
+  useEffect(() => {
+    const lensContainer = lensMapContainerRef.current;
+    if (!mainMap || !lensContainer) return;
+
+    const lensMap = new google.maps.Map(lensContainer, {
+      center: mainMap.getCenter()?.toJSON() ?? { lat: 50.967, lng: 16.615 },
+      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 2),
+      mapTypeId: "satellite",
+      disableDefaultUI: true,
+      gestureHandling: "none",
+      clickableIcons: false,
+      keyboardShortcuts: false,
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: false,
+      zoomControl: false,
+      rotateControl: false,
+      scaleControl: false,
+    });
+    const projectionOverlay = new google.maps.OverlayView();
+    projectionOverlay.setMap(mainMap);
+    let syncFrame = 0;
+    let pendingX = 0;
+    let pendingY = 0;
+
+    const synchronize = () => {
+      syncFrame = 0;
+      const projection = projectionOverlay.getProjection();
+      const mapDiv = mainMap.getDiv();
+      if (!projection || !mapDiv) return;
+      const mapRect = mapDiv.getBoundingClientRect();
+      const position = projection.fromContainerPixelToLatLng(
+        new google.maps.Point(pendingX - mapRect.left, pendingY - mapRect.top)
+      );
+      if (!position) return;
+      lensMap.setCenter(position);
+      lensMap.setZoom(Math.min(21, (mainMap.getZoom() ?? 12) + 2));
+    };
+    const scheduleSync = (x: number, y: number) => {
+      pendingX = x;
+      pendingY = y;
+      if (syncFrame) cancelAnimationFrame(syncFrame);
+      syncFrame = requestAnimationFrame(synchronize);
+    };
+    syncLensMapRef.current = scheduleSync;
+
+    const mainListeners = [
+      mainMap.addListener("bounds_changed", () => synchronize()),
+      mainMap.addListener("zoom_changed", () => synchronize()),
+      mainMap.addListener("heading_changed", () => synchronize()),
+      mainMap.addListener("tilt_changed", () => synchronize()),
+    ];
+
+    return () => {
+      mainListeners.forEach((listener) => listener.remove());
+      if (syncFrame) cancelAnimationFrame(syncFrame);
+      projectionOverlay.setMap(null);
+      syncLensMapRef.current = () => {};
+      google.maps.event.clearInstanceListeners(lensMap);
+    };
+  }, [mainMap]);
 
   const enableGyro = async () => {
     try {
@@ -94,8 +162,10 @@ export default function SprytoLupaOverlay({
   useEffect(() => {
     const canvas = canvasRef.current;
     const lens = lensRef.current;
-    const reflection = reflectionRef.current;
-    if (!canvas || !lens || !reflection) return;
+    const caustic = causticRef.current;
+    const primaryReflection = primaryReflectionRef.current;
+    const secondaryReflection = secondaryReflectionRef.current;
+    if (!canvas || !lens || !caustic || !primaryReflection || !secondaryReflection) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -400,11 +470,23 @@ export default function SprytoLupaOverlay({
         `scaleX(${(1 + surface.stretch).toFixed(4)})`,
         `scaleY(${(1 - surface.stretch * 0.58 + Math.abs(surfaceTremor)).toFixed(4)})`,
       ].join(' ');
+      caustic.style.width = `${drop.r * 2.25}px`;
+      caustic.style.height = `${drop.r * 2.25}px`;
+      caustic.style.transform = [
+        `translate3d(${drop.x + 8}px, ${drop.y + 12}px, 0)`,
+        'translate(-50%, -50%)',
+        `rotate(${moveAngle}rad)`,
+        `scale(${(1 + surface.stretch * 0.55).toFixed(4)})`,
+      ].join(' ');
+      syncLensMapRef.current(drop.x, drop.y);
 
       const lightX = 50 + Math.cos(lightAngle) * 18;
       const lightY = 31 + Math.sin(lightAngle) * 10;
-      reflection.style.background = `radial-gradient(ellipse at ${lightX.toFixed(1)}% ${lightY.toFixed(1)}%, rgba(255,255,255,0.34) 0%, rgba(219,255,245,0.14) 24%, rgba(255,255,255,0) 58%)`;
-      reflection.style.transform = `rotate(${-moveAngle}rad) translate(${(gyroRef.current.gamma || 0) * 0.08}px, ${(gyroRef.current.beta || 0) * 0.015}px)`;
+      const gyroX = (gyroRef.current.gamma || 0) * 0.1;
+      const gyroY = (gyroRef.current.beta || 0) * 0.025;
+      primaryReflection.style.background = `radial-gradient(ellipse at ${lightX.toFixed(1)}% ${lightY.toFixed(1)}%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.46) 5%, rgba(255,255,255,0.08) 12%, transparent 30%)`;
+      primaryReflection.style.transform = `rotate(${-moveAngle + 0.28}rad) translate(${gyroX.toFixed(2)}px, ${gyroY.toFixed(2)}px)`;
+      secondaryReflection.style.transform = `rotate(${-moveAngle - 0.18}rad) translate(${(-gyroX * 0.48).toFixed(2)}px, ${(-gyroY * 0.36).toFixed(2)}px)`;
 
       // Fala po kliknięciu punktu wewnątrz kropli
       if (drop.rippleT > 0) {
@@ -431,7 +513,13 @@ export default function SprytoLupaOverlay({
         ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
         ctx.textAlign = 'center';
+        ctx.shadowColor = 'rgba(255,255,255,0.9)';
+        ctx.shadowBlur = 4;
+        ctx.shadowOffsetY = 1;
         ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
+        ctx.shadowColor = 'transparent';
+        ctx.shadowBlur = 0;
+        ctx.shadowOffsetY = 0;
       }
 
       animId = requestAnimationFrame(loop);
@@ -451,31 +539,23 @@ export default function SprytoLupaOverlay({
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 select-none">
-      <svg
+      <div
+        ref={causticRef}
         aria-hidden="true"
-        className="pointer-events-none absolute h-0 w-0"
-        width="0"
-        height="0"
-      >
-        <defs>
-          <filter id="crystal-lens-refract" x="-12%" y="-12%" width="124%" height="124%">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.014 0.022"
-              numOctaves="2"
-              seed="8"
-              result="lensNoise"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="lensNoise"
-              scale="2.4"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
+        className="pointer-events-none fixed left-0 top-0 z-10"
+        style={{
+          width: 350,
+          height: 350,
+          borderRadius: '50%',
+          background:
+            'radial-gradient(ellipse at 64% 73%, rgba(255,255,255,0.45) 0%, rgba(244,255,250,0.2) 13%, rgba(255,255,255,0.07) 25%, transparent 48%)',
+          filter: 'blur(5px)',
+          mixBlendMode: 'screen',
+          opacity: 0.68,
+          transformOrigin: '50% 50%',
+          willChange: 'transform',
+        }}
+      />
 
       <div
         ref={lensRef}
@@ -486,32 +566,53 @@ export default function SprytoLupaOverlay({
           height: 156,
           border: 'none',
           outline: 'none',
-          background:
-            'radial-gradient(circle at 35% 30%, rgba(255,255,255,0.14), rgba(255,255,255,0.03) 55%, rgba(255,255,255,0.09) 100%)',
+          background: 'transparent',
           boxShadow:
-            'inset 0 1px 2px rgba(255,255,255,0.55), inset 0 -3px 8px rgba(255,255,255,0.18), inset 0 0 16px rgba(167,243,208,0.12), 0 12px 28px rgba(0,0,0,0.32), 0 0 26px rgba(220,252,231,0.18)',
-          backdropFilter: 'brightness(1.08) contrast(1.05) saturate(1.06) blur(0)',
-          WebkitBackdropFilter: 'brightness(1.08) contrast(1.05) saturate(1.06) blur(0)',
-          filter: 'url(#crystal-lens-refract)',
+            '6px 14px 22px rgba(0,0,0,0.42), inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
           transformOrigin: '50% 50%',
           willChange: 'transform, border-radius, width, height',
         }}
       >
         <div
-          ref={reflectionRef}
-          className="pointer-events-none absolute inset-[-12%]"
+          ref={lensMapContainerRef}
+          className="pointer-events-none absolute inset-[-6%]"
           style={{
-            background:
-              'radial-gradient(ellipse at 50% 30%, rgba(255,255,255,0.34) 0%, rgba(219,255,245,0.14) 24%, rgba(255,255,255,0) 58%)',
-            opacity: 0.9,
-            willChange: 'transform, background',
+            transform: 'scale(1.06)',
+            transformOrigin: '50% 50%',
+            filter: 'brightness(1.035) contrast(1.04) saturate(1.05)',
           }}
         />
         <div
           className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'linear-gradient(145deg, rgba(255,255,255,0.1), transparent 36%, transparent 68%, rgba(255,255,255,0.055))',
+              'radial-gradient(circle at 50% 48%, transparent 53%, rgba(2,12,9,0.05) 67%, rgba(1,8,6,0.28) 100%)',
+            boxShadow:
+              'inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
+          }}
+        />
+        <div
+          ref={primaryReflectionRef}
+          className="pointer-events-none absolute inset-[-16%]"
+          style={{
+            background:
+              'radial-gradient(ellipse at 30% 24%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.46) 5%, rgba(255,255,255,0.08) 12%, transparent 30%)',
+            filter: 'blur(1px)',
+            mixBlendMode: 'screen',
+            opacity: 0.92,
+            willChange: 'transform, background',
+          }}
+        />
+        <div
+          ref={secondaryReflectionRef}
+          className="pointer-events-none absolute bottom-[7%] right-[4%] h-[24%] w-[15%]"
+          style={{
+            background:
+              'radial-gradient(ellipse at 65% 62%, rgba(255,255,255,0.62) 0%, rgba(235,255,250,0.2) 30%, transparent 72%)',
+            filter: 'blur(1px)',
+            mixBlendMode: 'screen',
+            opacity: 0.72,
+            willChange: 'transform',
           }}
         />
       </div>
@@ -541,7 +642,10 @@ export default function SprytoLupaOverlay({
           ΣA {sigmaDisplay}
         </span>
         {activePointName && (
-          <span className="hidden font-mono text-[11px] text-slate-600 sm:inline">
+          <span
+            className="hidden font-mono text-[11px] text-slate-600 sm:inline"
+            style={{ textShadow: '0 1px 3px rgba(255,255,255,0.9)' }}
+          >
             · {activePointName}
           </span>
         )}

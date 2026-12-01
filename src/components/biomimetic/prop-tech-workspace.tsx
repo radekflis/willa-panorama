@@ -327,7 +327,11 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
         {notice && <span role="status" className="text-amber-100">{notice}</span>}
       </div>}
       {mapReady && (
-        <SprytoLupaOverlay points={lupaPoints} onPointActivate={activateLupaPoint} />
+        <SprytoLupaOverlay
+          points={lupaPoints}
+          mainMap={mapRef.current}
+          onPointActivate={activateLupaPoint}
+        />
       )}
       {selectedProperty && (
         <div
