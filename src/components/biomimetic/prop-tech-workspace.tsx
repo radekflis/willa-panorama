@@ -302,47 +302,49 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
   }, [loadLayer]);
 
   return (
-    <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
-      <div ref={containerRef} className="absolute inset-0" aria-label="Mapa satelitarna" />
-      {(activeLayer || notice || busy) && <div className="absolute inset-x-0 top-14 z-40 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
-        {activeLayer && <>
-          <strong>{activeLayer.title}</strong>
-          <span className="text-white/75">{activeLayer.source}</span>
-          <label className="flex items-center gap-1">
-            Przezroczystość
-            <input type="range" min="0" max="100" value={opacity} onChange={(event) => {
-              const value = Number(event.target.value);
-              setOpacity(value);
-              opacityRef.current = value / 100;
-              overlayRef.current?.setOpacity(value / 100);
-            }} aria-label="Przezroczystość warstwy" className="w-20" />
-            {opacity}%
-          </label>
-          <div className="flex flex-wrap gap-2" aria-label="Legenda">
-            {activeLayer.legend.map((item) => <span key={item.label} className="flex items-center gap-1"><i className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
+    <>
+      <main className="relative h-[100dvh] w-full overflow-hidden bg-neutral-900">
+        <div ref={containerRef} className="absolute inset-0" aria-label="Mapa satelitarna" />
+        {(activeLayer || notice || busy) && <div className="absolute inset-x-0 top-14 z-40 flex flex-wrap items-center gap-x-3 gap-y-1 bg-slate-950/40 px-3 py-2 text-xs text-white backdrop-blur-sm">
+          {activeLayer && <>
+            <strong>{activeLayer.title}</strong>
+            <span className="text-white/75">{activeLayer.source}</span>
+            <label className="flex items-center gap-1">
+              Przezroczystość
+              <input type="range" min="0" max="100" value={opacity} onChange={(event) => {
+                const value = Number(event.target.value);
+                setOpacity(value);
+                opacityRef.current = value / 100;
+                overlayRef.current?.setOpacity(value / 100);
+              }} aria-label="Przezroczystość warstwy" className="w-20" />
+              {opacity}%
+            </label>
+            <div className="flex flex-wrap gap-2" aria-label="Legenda">
+              {activeLayer.legend.map((item) => <span key={item.label} className="flex items-center gap-1"><i className="size-2.5 rounded-sm" style={{ backgroundColor: item.color }} />{item.label}</span>)}
+            </div>
+            <button type="button" onClick={closeLayer} className="rounded border border-white/30 px-2 py-1 hover:bg-white/10">Wyłącz warstwę</button>
+          </>}
+          {busy && <span role="status">Ładowanie…</span>}
+          {notice && <span role="status" className="text-amber-100">{notice}</span>}
+        </div>}
+        {selectedProperty && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
+            onClick={() => setSelectedProperty(null)}
+          >
+            <BiomimeticPropertyDetail
+              property={selectedProperty}
+              onClose={() => setSelectedProperty(null)}
+            />
           </div>
-          <button type="button" onClick={closeLayer} className="rounded border border-white/30 px-2 py-1 hover:bg-white/10">Wyłącz warstwę</button>
-        </>}
-        {busy && <span role="status">Ładowanie…</span>}
-        {notice && <span role="status" className="text-amber-100">{notice}</span>}
-      </div>}
+        )}
+      </main>
       {mapReady && (
         <SprytoLupaOverlay
           points={lupaPoints}
           onPointActivate={activateLupaPoint}
         />
       )}
-      {selectedProperty && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm"
-          onClick={() => setSelectedProperty(null)}
-        >
-          <BiomimeticPropertyDetail
-            property={selectedProperty}
-            onClose={() => setSelectedProperty(null)}
-          />
-        </div>
-      )}
-    </main>
+    </>
   );
 }
