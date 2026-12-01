@@ -17,6 +17,7 @@ export interface LupaPoint {
 
 interface SprytoLupaOverlayProps {
   points?: LupaPoint[];
+  mainMap?: google.maps.Map | null;
   onPointActivate?: (point: LupaPoint) => void;
   onMapTap?: (x: number, y: number) => void;
 }
@@ -48,6 +49,7 @@ const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
 
 export default function SprytoLupaOverlay({
   points,
+  mainMap = null,
   onPointActivate,
   onMapTap,
 }: SprytoLupaOverlayProps) {
@@ -66,9 +68,7 @@ export default function SprytoLupaOverlay({
   // Wszystkie propsy i stany w refach — pętla fizyki NIGDY się nie resetuje
   const intentRef = useRef(intent);
   const sizeModeRef = useRef(sizeMode);
-  const zoomRef = useRef(zoom);
   const edgeModeRef = useRef(edgeMode);
-  const simLightRef = useRef(simLight);
   const pointsRef = useRef<LupaPoint[]>(points ?? []);
   const hasExternalPointsRef = useRef(Boolean(points && points.length > 0));
   const onPointActivateRef = useRef(onPointActivate);
@@ -76,9 +76,7 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { sizeModeRef.current = sizeMode; }, [sizeMode]);
-  useEffect(() => { zoomRef.current = zoom; }, [zoom]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
-  useEffect(() => { simLightRef.current = simLight; }, [simLight]);
   useEffect(() => { onPointActivateRef.current = onPointActivate; }, [onPointActivate]);
   useEffect(() => { onMapTapRef.current = onMapTap; }, [onMapTap]);
   useEffect(() => {
@@ -191,8 +189,6 @@ export default function SprytoLupaOverlay({
       y: H * 0.5,
       vx: 0,
       vy: 0,
-      prevVx: 0,
-      prevVy: 0,
       r: getTargetRadius(),
       // Tap-to-Glide
       targetX: null as number | null,
@@ -200,31 +196,24 @@ export default function SprytoLupaOverlay({
       // Przeciąganie 60fps
       dragging: false,
       pointerId: -1,
+      activePointer: false,
       pointerX: W * 0.5,
       pointerY: H * 0.5,
-      dragOffsetX: 0,
-      dragOffsetY: 0,
       downTime: 0,
       downX: 0,
       downY: 0,
       // Fizyka powierzchni cieczy (v4.5)
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
-      wobbleEnergy: 0.35,
+      wobbleEnergy: 0,
       wobblePhase: 0,
       moveAngle: 0,
       smoothSpeed: 0,
-      rippleT: 0,
-      rippleX: 0,
-      rippleY: 0,
       lockedPoint: null as LupaPoint | null,
       wasLockedId: null as string | null,
       activeLayerPoint: null as LupaPoint | null,
       measureRingPoint: null as LupaPoint | null,
     };
-
-    // Bufor prędkości z ostatnich 90ms (kluczowy dla płynnego pchnięcia na iPadzie!)
-    const velHistory: { x: number; y: number; t: number }[] = [];
 
     const VERTS = 72;
     let animId = 0;
@@ -278,92 +267,59 @@ export default function SprytoLupaOverlay({
       drop.downTime = performance.now();
       drop.downX = px;
       drop.downY = py;
-      velHistory.length = 0;
-      velHistory.push({ x: px, y: py, t: drop.downTime });
+      drop.activePointer = true;
+      mainMap?.setOptions({ gestureHandling: 'none' });
 
       if (dist <= hitRadius) {
         e.preventDefault();
         drop.dragging = true;
         drop.pointerId = e.pointerId;
         drop.targetX = px;
-        drop.targetY = edgeModeRef.current ? py - 56 : py;
+        drop.targetY = edgeModeRef.current ? py - 48 : py;
         drop.pointerX = px;
         drop.pointerY = py;
 
-        if (edgeModeRef.current) {
-          // Prowadzenie za samą dolną krawędź kropli
-          drop.dragOffsetX = 0;
-          drop.dragOffsetY = -drop.r * 0.94;
-        } else {
-          drop.dragOffsetX = drop.x - px;
-          drop.dragOffsetY = drop.y - py;
-        }
-
         drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
         drop.indentStrength = 0.85;
-        drop.wobbleEnergy = Math.min(2.2, drop.wobbleEnergy + 0.65);
         canvas.setPointerCapture(e.pointerId);
       } else {
         // Tap-to-Glide: wołanie kropli w dowolny punkt mapy
         drop.targetX = px;
         drop.targetY = py;
-        drop.wobbleEnergy = Math.min(2.2, drop.wobbleEnergy + 0.5);
+        drop.pointerId = e.pointerId;
+        canvas.setPointerCapture(e.pointerId);
         onMapTapRef.current?.(px, py);
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!drop.dragging || e.pointerId !== drop.pointerId) return;
+      if (!drop.activePointer || e.pointerId !== drop.pointerId) return;
       e.preventDefault();
       const rect = containerRef.current?.getBoundingClientRect() ?? canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const now = performance.now();
 
       drop.pointerX = px;
       drop.pointerY = py;
       drop.targetX = px;
-      drop.targetY = edgeModeRef.current ? py - 56 : py;
-
-      velHistory.push({ x: px, y: py, t: now });
-      while (velHistory.length > 1 && now - velHistory[0].t > 95) {
-        velHistory.shift();
-      }
+      drop.targetY = edgeModeRef.current ? py - 48 : py;
+      drop.dragging = true;
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!drop.dragging || e.pointerId !== drop.pointerId) return;
+      if (!drop.activePointer || e.pointerId !== drop.pointerId) return;
       const now = performance.now();
       const elapsed = now - drop.downTime;
       const moved = Math.hypot(drop.pointerX - drop.downX, drop.pointerY - drop.downY);
 
       if (elapsed < 260 && moved < 12 && drop.lockedPoint) {
-        // Kliknięcie punktu wewnątrz kropli -> fala + scenariusz
-        drop.rippleT = 1.0;
-        drop.rippleX = drop.downX;
-        drop.rippleY = drop.downY;
-        drop.wobbleEnergy = Math.min(2.5, drop.wobbleEnergy + 1.1);
         triggerPointAction(drop.lockedPoint);
-      } else if (velHistory.length >= 2) {
-        // Obliczenie prawdziwej prędkości pchnięcia z bufora 90ms
-        const first = velHistory[0];
-        const last = velHistory[velHistory.length - 1];
-        const dt = Math.max(12, last.t - first.t);
-        const throwVx = ((last.x - first.x) / dt) * 1000;
-        const throwVy = ((last.y - first.y) / dt) * 1000;
-        // Ograniczenie maksymalnej prędkości rzutu
-        const throwSpeed = Math.hypot(throwVx, throwVy);
-        const maxSpeed = 2400;
-        const scale = throwSpeed > maxSpeed ? maxSpeed / throwSpeed : 1;
-        drop.vx = throwVx * scale;
-        drop.vy = throwVy * scale;
-        drop.wobbleEnergy = Math.min(2.5, drop.wobbleEnergy + Math.min(1.2, throwSpeed * 0.05));
-        drop.targetX = null;
-        drop.targetY = null;
       }
 
       drop.dragging = false;
+      drop.activePointer = false;
       drop.pointerId = -1;
+      mainMap?.setOptions({ gestureHandling: 'greedy' });
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -387,9 +343,6 @@ export default function SprytoLupaOverlay({
       t += dt * 2.25;
       const targetR = getTargetRadius();
       drop.r += (targetR - drop.r) * 0.14;
-
-      drop.prevVx = drop.vx;
-      drop.prevVy = drop.vy;
 
       let bestSigma = 0;
 
@@ -436,7 +389,6 @@ export default function SprytoLupaOverlay({
             drop.targetY = null;
             drop.vx = 0;
             drop.vy = 0;
-            drop.wobbleEnergy = Math.min(2.2, drop.wobbleEnergy + 0.55);
           } else {
             const stiffness = 140;
             const damping = 22;
@@ -460,15 +412,13 @@ export default function SprytoLupaOverlay({
 
         // Silnik Intencji & Super Sumy Asertywnej (ΣA)
         let bestPoint: LupaPoint | null = null;
-        if (LAYERS_ENABLED) {
-          for (const p of pointsRef.current) {
-            const d = Math.hypot(p.x - drop.x, p.y - drop.y);
-            if (d < drop.r * 2.4) {
-              const s = computeSigmaA(p, d, drop.r);
-              if (s > bestSigma) {
-                bestSigma = s;
-                bestPoint = p;
-              }
+        for (const p of LAYERS_ENABLED ? pointsRef.current : []) {
+          const d = Math.hypot(p.x - drop.x, p.y - drop.y);
+          if (d < drop.r * 2.4) {
+            const s = computeSigmaA(p, d, drop.r);
+            if (s > bestSigma) {
+              bestSigma = s;
+              bestPoint = p;
             }
           }
         }
@@ -486,7 +436,6 @@ export default function SprytoLupaOverlay({
           // Fala osiadania przy złapaniu punktu
           if (drop.lockedPoint && drop.wasLockedId !== drop.lockedPoint.id) {
             drop.wasLockedId = drop.lockedPoint.id;
-            drop.wobbleEnergy = Math.min(2.2, drop.wobbleEnergy + 0.7);
           }
         } else {
           drop.lockedPoint = null;
@@ -503,30 +452,30 @@ export default function SprytoLupaOverlay({
         const botPad = drop.r + 74;
         if (drop.x < pad) {
           drop.x = pad;
-          drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vx) * 0.08);
           drop.vx = 0;
         } else if (drop.x > W - pad) {
           drop.x = W - pad;
-          drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vx) * 0.08);
           drop.vx = 0;
         }
         if (drop.y < topPad) {
           drop.y = topPad;
-          drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vy) * 0.08);
           drop.vy = 0;
         } else if (drop.y > H - botPad) {
           drop.y = H - botPad;
-          drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy + Math.abs(drop.vy) * 0.08);
           drop.vy = 0;
         }
       }
 
       // Wzbudzanie fal kapilarnych od przyspieszenia (bezwładność cieczy!)
-      const accel = Math.hypot(drop.vx - drop.prevVx, drop.vy - drop.prevVy);
-      drop.wobbleEnergy = Math.min(2.6, drop.wobbleEnergy * 0.94 + accel * 0.08);
-      drop.wobblePhase += 0.14 + drop.wobbleEnergy * 0.06;
-
       const speed = Math.hypot(drop.vx, drop.vy);
+      const surfaceTarget = speed < 0.2
+        ? 0
+        : Math.min(0.03, speed / 2400 * 0.03);
+      drop.wobbleEnergy +=
+        (surfaceTarget - drop.wobbleEnergy) *
+        (1 - Math.exp(-dt * (surfaceTarget > drop.wobbleEnergy ? 5 : 11)));
+      if (drop.wobbleEnergy < 0.00005) drop.wobbleEnergy = 0;
+      drop.wobblePhase += speed > 0.2 ? dt * 1.8 : 0;
       drop.smoothSpeed += (speed - drop.smoothSpeed) * 0.18;
       if (speed > 0.25) {
         const targetAngle = Math.atan2(drop.vy, drop.vx);
@@ -535,8 +484,6 @@ export default function SprytoLupaOverlay({
         while (diff < -Math.PI) diff += Math.PI * 2;
         drop.moveAngle += diff * 0.22;
       }
-
-      if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
 
       const hudNow = performance.now();
       if (hudNow - lastHudUpdate > 100) {
@@ -599,27 +546,20 @@ export default function SprytoLupaOverlay({
       }
 
       // 72-wierzchołkowa kropla wody 3D (z zachowaniem objętości i asymetrią kąta zwilżania)
-      const stretch = Math.min(0.22, drop.smoothSpeed * 0.011);
-      const lightAngle = simLightRef.current
-        ? t * 0.72
-        : gyroRef.current.hasEvent
-          ? Math.atan2(
-              gyroRef.current.beta - gyroRef.current.baseBeta,
-              gyroRef.current.gamma - gyroRef.current.baseGamma
-            )
-          : -Math.PI * 0.72;
-
+      const stretch = Math.min(0.03, drop.smoothSpeed / 2400 * 0.03);
       const pts: { x: number; y: number }[] = [];
-      const wAmp = 1 + drop.wobbleEnergy * 1.45;
-
       for (let i = 0; i < VERTS; i++) {
         const a = (i / VERTS) * Math.PI * 2;
 
         // Żywe fale kapilarne m=2, 3, 4 (oddycha w spoczynku + faluje w ruchu)
         const capillary =
-          Math.sin(a * 2 + t * 1.5 + drop.wobblePhase * 0.35) * 1.65 * wAmp +
-          Math.cos(a * 3 - t * 2.1 - drop.wobblePhase * 0.28) * 1.15 * wAmp +
-          Math.sin(a * 4 + t * 2.7 + drop.wobblePhase * 0.42) * 0.65 * wAmp;
+          drop.r *
+          drop.wobbleEnergy *
+          (
+            Math.sin(a * 2 + drop.wobblePhase) * 0.48 +
+            Math.cos(a * 3 - drop.wobblePhase * 0.72) * 0.28 +
+            Math.sin(a * 4 + drop.wobblePhase * 0.38) * 0.14
+          );
 
         // Deformacja ruchu kropli wody: pełniejszy przód, delikatnie zwężony ogon, zachowanie pola
         const rel = a - drop.moveAngle;
@@ -631,10 +571,17 @@ export default function SprytoLupaOverlay({
         while (dAngle > Math.PI) dAngle -= Math.PI * 2;
         while (dAngle < -Math.PI) dAngle += Math.PI * 2;
         const indent =
-          drop.indentStrength * drop.r * 0.18 * Math.exp(-(dAngle * dAngle) / 0.18);
-        const bulge = drop.indentStrength * drop.r * 0.036;
+          drop.indentStrength * drop.r * 0.04 * Math.exp(-(dAngle * dAngle) / 0.18);
+        const bulge = drop.indentStrength * drop.r * 0.008;
 
-        const rad = drop.r + capillary + motionQuad - contactAsym - indent + bulge;
+        const deformation = Math.max(
+          -drop.r * 0.03,
+          Math.min(
+            drop.r * 0.03,
+            capillary + motionQuad - contactAsym - indent + bulge
+          )
+        );
+        const rad = drop.r + deformation;
         pts.push({
           x: drop.x + Math.cos(a) * rad,
           y: drop.y + Math.sin(a) * rad,
@@ -654,56 +601,43 @@ export default function SprytoLupaOverlay({
         ctx.closePath();
       };
 
-      // 1. Cień kontaktowy na mapie + kaustyka
+      // Naturalny, miękki cień kontaktowy.
       ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
-      ctx.shadowBlur = 14;
-      ctx.shadowOffsetX = -Math.cos(lightAngle) * 5;
-      ctx.shadowOffsetY = -Math.sin(lightAngle) * 5 + 4;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
+      ctx.shadowBlur = 20;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 8;
       traceDropPath();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.015)';
       ctx.fill();
       ctx.restore();
 
-      // 2. Wnętrze soczewki 3D
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+      ctx.shadowBlur = 5;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 2;
+      traceDropPath();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.01)';
+      ctx.fill();
+      ctx.restore();
+
+      // Wnętrze pozostaje krystalicznie przezroczyste.
       ctx.save();
       traceDropPath();
       ctx.clip();
 
-      const zoomTint = zoomRef.current > 2 ? 0.24 : 0.18;
-      const domeGrad = ctx.createRadialGradient(
-        drop.x + Math.cos(lightAngle) * drop.r * 0.38,
-        drop.y + Math.sin(lightAngle) * drop.r * 0.38,
-        drop.r * 0.06,
-        drop.x,
-        drop.y,
-        drop.r * 1.04
+      const surfaceLight = ctx.createLinearGradient(
+        drop.x - drop.r,
+        drop.y - drop.r,
+        drop.x + drop.r,
+        drop.y + drop.r
       );
-      domeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.44)');
-      domeGrad.addColorStop(0.48, 'rgba(248, 252, 255, 0.08)');
-      domeGrad.addColorStop(0.84, `rgba(15, 23, 42, ${zoomTint})`);
-      domeGrad.addColorStop(1, 'rgba(255, 255, 255, 0.62)');
-      ctx.fillStyle = domeGrad;
+      surfaceLight.addColorStop(0, 'rgba(255,255,255,0.12)');
+      surfaceLight.addColorStop(0.45, 'rgba(255,255,255,0)');
+      surfaceLight.addColorStop(1, 'rgba(0,0,0,0.06)');
+      ctx.fillStyle = surfaceLight;
       ctx.fillRect(drop.x - drop.r - 28, drop.y - drop.r - 28, (drop.r + 28) * 2, (drop.r + 28) * 2);
-
-      // Półksiężyc odbicia światła na kopule
-      ctx.save();
-      ctx.translate(drop.x, drop.y);
-      ctx.rotate(lightAngle + Math.PI * 0.72);
-      ctx.beginPath();
-      ctx.ellipse(-drop.r * 0.34, -drop.r * 0.36, drop.r * 0.26, drop.r * 0.11, -0.55, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
-      ctx.fill();
-      ctx.restore();
-
-      // Fala po kliknięciu wewnątrz kropli
-      if (drop.rippleT > 0) {
-        ctx.beginPath();
-        ctx.arc(drop.rippleX, drop.rippleY, (1 - drop.rippleT) * drop.r * 0.92, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${drop.rippleT * 0.92})`;
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
 
       // Pierścień aktywnego punktu + ciemna kapsułka w dolnym łuku
       if (LAYERS_ENABLED && drop.lockedPoint) {
@@ -746,20 +680,21 @@ export default function SprytoLupaOverlay({
 
       ctx.restore();
 
-      // 3. Krawędź jubilerska łapiąca światło
+      // Ultracienki menisk bez jasnej obwódki.
       ctx.save();
       traceDropPath();
-      const rimGrad = ctx.createLinearGradient(
-        drop.x + Math.cos(lightAngle) * drop.r,
-        drop.y + Math.sin(lightAngle) * drop.r,
-        drop.x - Math.cos(lightAngle) * drop.r,
-        drop.y - Math.sin(lightAngle) * drop.r
+      const meniscus = ctx.createLinearGradient(
+        drop.x,
+        drop.y - drop.r,
+        drop.x,
+        drop.y + drop.r
       );
-      rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
-      rimGrad.addColorStop(0.45, 'rgba(203, 213, 225, 0.45)');
-      rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.82)');
-      ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 2.4;
+      meniscus.addColorStop(0, 'rgba(255,255,255,0.22)');
+      meniscus.addColorStop(0.22, 'rgba(0,0,0,0.12)');
+      meniscus.addColorStop(0.72, 'rgba(0,0,0,0.28)');
+      meniscus.addColorStop(1, 'rgba(0,0,0,0.14)');
+      ctx.strokeStyle = meniscus;
+      ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
 
@@ -776,7 +711,7 @@ export default function SprytoLupaOverlay({
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
     };
-  }, []);
+  }, [mainMap]);
 
   const intentColor = (cat: IntentCategory) => {
     if (cat === 'dzialki') return '#f59e0b';
@@ -1076,7 +1011,7 @@ export default function SprytoLupaOverlay({
             fontWeight: 700,
           }}
         >
-          v4.6-physics
+          v4.7-real-drop
         </span>
       </div>
     </div>

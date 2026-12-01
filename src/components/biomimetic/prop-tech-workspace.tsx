@@ -356,6 +356,7 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
       {mapReady && (
         <SprytoLupaOverlay
           points={lupaPoints}
+          mainMap={mapRef.current}
           onPointActivate={activateLupaPoint}
         />
       )}
