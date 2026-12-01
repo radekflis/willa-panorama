@@ -16,6 +16,7 @@ export interface LupaPoint {
 
 interface SprytoLupaOverlayProps {
   points?: LupaPoint[];
+  mainMap?: google.maps.Map | null;
   onPointActivate?: (point: LupaPoint) => void;
   onMapTap?: (x: number, y: number) => void;
 }
@@ -30,10 +31,14 @@ const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
 
 export default function SprytoLupaOverlay({
   points,
+  mainMap = null,
   onPointActivate,
   onMapTap,
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const lensRef = useRef<HTMLDivElement | null>(null);
+  const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
+  const syncLensMapRef = useRef<(x: number, y: number, pressDepth: number) => void>(() => {});
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -54,6 +59,66 @@ export default function SprytoLupaOverlay({
   }, [points]);
 
   const gyroRef = useRef({ beta: 35, gamma: 0, active: false, hasEvent: false });
+
+  useEffect(() => {
+    const lensContainer = lensMapContainerRef.current;
+    if (!mainMap || !lensContainer) return;
+
+    const lensMap = new google.maps.Map(lensContainer, {
+      center: mainMap.getCenter()?.toJSON() ?? { lat: 50.967, lng: 16.615 },
+      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 1),
+      mapTypeId: 'satellite',
+      disableDefaultUI: true,
+      gestureHandling: 'none',
+      clickableIcons: false,
+      keyboardShortcuts: false,
+    });
+    const projectionOverlay = new google.maps.OverlayView();
+    projectionOverlay.setMap(mainMap);
+    let frame = 0;
+    let pendingX = 0;
+    let pendingY = 0;
+    let pendingPressDepth = 0;
+
+    const synchronize = () => {
+      frame = 0;
+      const projection = projectionOverlay.getProjection();
+      const mainMapDiv = mainMap.getDiv();
+      if (!projection || !mainMapDiv) return;
+      const mainRect = mainMapDiv.getBoundingClientRect();
+      const latLngUnderDropCenter = projection.fromContainerPixelToLatLng(
+        new google.maps.Point(pendingX - mainRect.left, pendingY - mainRect.top)
+      );
+      if (!latLngUnderDropCenter) return;
+      const mainZoom = mainMap.getZoom() ?? 12;
+      lensMap.setCenter(latLngUnderDropCenter);
+      lensMap.setZoom(
+        Math.min(21, Math.round(mainZoom + 1 + pendingPressDepth * 3))
+      );
+    };
+
+    syncLensMapRef.current = (x, y, pressDepth) => {
+      pendingX = x;
+      pendingY = y;
+      pendingPressDepth = pressDepth;
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(synchronize);
+    };
+    const listeners = [
+      mainMap.addListener('bounds_changed', synchronize),
+      mainMap.addListener('zoom_changed', synchronize),
+      mainMap.addListener('heading_changed', synchronize),
+      mainMap.addListener('tilt_changed', synchronize),
+    ];
+
+    return () => {
+      listeners.forEach((listener) => listener.remove());
+      if (frame) cancelAnimationFrame(frame);
+      projectionOverlay.setMap(null);
+      syncLensMapRef.current = () => {};
+      google.maps.event.clearInstanceListeners(lensMap);
+    };
+  }, [mainMap]);
 
   const enableGyro = async () => {
     try {
@@ -93,7 +158,9 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const lens = lensRef.current;
+    const lensMapContainer = lensMapContainerRef.current;
+    if (!canvas || !lens || !lensMapContainer) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -134,11 +201,11 @@ export default function SprytoLupaOverlay({
       downTime: 0,
       downX: 0,
       downY: 0,
+      pressure: 0.5,
+      pressing: false,
+      grabbedEdge: false,
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
-      rippleT: 0,
-      rippleX: 0,
-      rippleY: 0,
       lockedPoint: null as LupaPoint | null,
       activeLayerPoint: null as LupaPoint | null,
       measureRingPoint: null as LupaPoint | null,
@@ -148,6 +215,9 @@ export default function SprytoLupaOverlay({
     let animId = 0;
     let t = 0;
     let lastHudUpdate = 0;
+    let previousTime = performance.now();
+    let pressDepth = 0;
+    let pressDepthVelocity = 0;
 
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
@@ -178,9 +248,9 @@ export default function SprytoLupaOverlay({
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const px = e.clientX - rect.left;
-      const py = e.clientY - rect.top;
+      const containerRect = canvas.getBoundingClientRect();
+      const px = e.clientX - containerRect.left;
+      const py = e.clientY - containerRect.top;
       const dist = Math.hypot(px - drop.x, py - drop.y);
       const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
 
@@ -190,11 +260,15 @@ export default function SprytoLupaOverlay({
 
       if (dist <= hitRadius) {
         drop.dragging = true;
+        drop.pressing = true;
+        drop.pressure = e.pressure || 0.5;
+        drop.grabbedEdge = dist > drop.r * 0.55;
         drop.pointerId = e.pointerId;
         drop.targetX = null;
         drop.targetY = null;
         drop.lastX = px;
         drop.lastY = py;
+        drop.pressure = e.pressure || drop.pressure;
         drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
         drop.indentStrength = 0.7;
         canvas.setPointerCapture(e.pointerId);
@@ -216,7 +290,8 @@ export default function SprytoLupaOverlay({
       const dy = py - drop.lastY;
 
       const desiredX = px;
-      const desiredY = edgeModeRef.current ? py - drop.r * 0.96 : py;
+      const desiredY =
+        edgeModeRef.current && drop.grabbedEdge ? py - drop.r * 0.96 : py;
 
       drop.vx = (desiredX - drop.x) * 0.34 + dx * 0.45;
       drop.vy = (desiredY - drop.y) * 0.34 + dy * 0.45;
@@ -235,9 +310,6 @@ export default function SprytoLupaOverlay({
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
 
       if (elapsed < 260 && moved < 10 && drop.lockedPoint) {
-        drop.rippleT = 1.0;
-        drop.rippleX = drop.downX;
-        drop.rippleY = drop.downY;
         triggerPointAction(drop.lockedPoint);
       } else {
         drop.vx *= 1.18;
@@ -245,6 +317,7 @@ export default function SprytoLupaOverlay({
       }
 
       drop.dragging = false;
+      drop.pressing = false;
       drop.pointerId = -1;
     };
 
@@ -253,9 +326,22 @@ export default function SprytoLupaOverlay({
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
 
-    const loop = () => {
+    const loop = (time: number) => {
+      const dt = Math.min(1 / 30, Math.max(1 / 240, (time - previousTime) / 1000));
+      previousTime = time;
       t += 0.032;
       drop.r = getBaseRadius();
+
+      const pressElapsed = Math.max(0, time - drop.downTime - 120);
+      const pressureRate = drop.pressure > 0.5
+        ? 1 + (drop.pressure - 0.5) * 2.8
+        : 1;
+      const pressTarget = drop.dragging && drop.pressing
+        ? Math.min(1, pressElapsed / 1000 * pressureRate)
+        : 0;
+      const pressAcceleration = (pressTarget - pressDepth) * 96 - pressDepthVelocity * 16;
+      pressDepthVelocity += pressAcceleration * dt;
+      pressDepth = Math.max(0, Math.min(1, pressDepth + pressDepthVelocity * dt));
 
       if (!drop.dragging) {
         drop.indentStrength *= 0.84;
@@ -265,10 +351,12 @@ export default function SprytoLupaOverlay({
           const dy = drop.targetY - drop.y;
           const dist = Math.hypot(dx, dy);
           if (dist < 4) {
+            drop.x = drop.targetX;
+            drop.y = drop.targetY;
             drop.targetX = null;
             drop.targetY = null;
-            drop.vx *= 0.5;
-            drop.vy *= 0.5;
+            drop.vx = 0;
+            drop.vy = 0;
           } else {
             drop.vx += dx * 0.022;
             drop.vy += dy * 0.022;
@@ -298,7 +386,7 @@ export default function SprytoLupaOverlay({
           }
         }
 
-        if (bestPoint && bestSigma > 0.52) {
+        if (bestPoint && bestSigma > 0.52 && Math.hypot(drop.vx, drop.vy) > 0.35) {
           const dx = bestPoint.x - drop.x;
           const dy = bestPoint.y - drop.y;
           const pull = (bestSigma - 0.5) * 0.14;
@@ -324,8 +412,6 @@ export default function SprytoLupaOverlay({
           setSigmaDisplay(bestSigma.toFixed(2));
         }
       }
-
-      if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
 
       ctx.clearRect(0, 0, W, H);
 
@@ -446,21 +532,7 @@ export default function SprytoLupaOverlay({
       ctx.fillStyle = innerGrad;
       ctx.fillRect(drop.x - drop.r - 20, drop.y - drop.r - 20, (drop.r + 20) * 2, (drop.r + 20) * 2);
 
-      if (drop.rippleT > 0) {
-        ctx.beginPath();
-        ctx.arc(drop.rippleX, drop.rippleY, (1 - drop.rippleT) * drop.r * 0.9, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${drop.rippleT * 0.9})`;
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-      }
-
       if (drop.lockedPoint) {
-        ctx.beginPath();
-        ctx.arc(drop.lockedPoint.x, drop.lockedPoint.y, 16 + Math.sin(t * 4) * 2, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.95)';
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-
         ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
         ctx.textAlign = 'center';
@@ -485,6 +557,31 @@ export default function SprytoLupaOverlay({
       ctx.lineWidth = 2.3;
       ctx.stroke();
       ctx.restore();
+
+      const screenRect = canvas.getBoundingClientRect();
+      const screenX = screenRect.left + drop.x;
+      const screenY = screenRect.top + drop.y;
+      const organicMorph = Math.min(10, stretch * drop.r * 0.11);
+      const vertical = Math.sin(moveAngle);
+      const horizontal = Math.cos(moveAngle);
+      const radii = [
+        50 - horizontal * organicMorph,
+        50 + horizontal * organicMorph,
+        50 + vertical * organicMorph,
+        50 - vertical * organicMorph,
+        50 - vertical * organicMorph,
+        50 + vertical * organicMorph,
+        50 + horizontal * organicMorph,
+        50 - horizontal * organicMorph,
+      ].map((value) => `${Math.max(38, Math.min(62, value)).toFixed(2)}%`);
+
+      lens.style.width = `${drop.r * 2}px`;
+      lens.style.height = `${drop.r * 2}px`;
+      lens.style.borderRadius = `${radii.slice(0, 4).join(' ')} / ${radii.slice(4).join(' ')}`;
+      lens.style.transform = `translate3d(${screenX}px, ${screenY}px, 0) translate(-50%, -50%)`;
+      lensMapContainer.style.transform = `scale(${1.08 + pressDepth * 1.7})`;
+      lensMapContainer.style.transformOrigin = 'center center';
+      syncLensMapRef.current(screenX, screenY, pressDepth);
 
       animId = requestAnimationFrame(loop);
     };
@@ -532,10 +629,68 @@ export default function SprytoLupaOverlay({
   });
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none' }}>
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 40,
+        pointerEvents: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none',
+      }}
+    >
+      <div
+        ref={lensRef}
+        aria-hidden="true"
+        style={{
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          width: 156,
+          height: 156,
+          zIndex: 1,
+          overflow: 'hidden',
+          isolation: 'isolate',
+          border: 'none',
+          borderRadius: '50%',
+          pointerEvents: 'none',
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          WebkitMaskImage: '-webkit-radial-gradient(white, black)',
+          transform: 'translateZ(0)',
+          transformOrigin: 'center center',
+          willChange: 'transform, width, height, border-radius',
+        }}
+      >
+        <div
+          ref={lensMapContainerRef}
+          style={{
+            position: 'absolute',
+            inset: '-4%',
+            pointerEvents: 'none',
+            transform: 'scale(1.08)',
+            transformOrigin: 'center center',
+            filter: 'brightness(1.08) contrast(1.04) saturate(1.04)',
+            willChange: 'transform',
+          }}
+        />
+      </div>
       <canvas
         ref={canvasRef}
-        style={{ width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
+        style={{
+          position: 'relative',
+          zIndex: 2,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'auto',
+          touchAction: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+        }}
       />
 
       {/* Górny pasek intencji + ΣA */}
