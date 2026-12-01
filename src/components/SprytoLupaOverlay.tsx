@@ -31,27 +31,23 @@ export default function SprytoLupaOverlay({
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const lensRef = useRef<HTMLDivElement | null>(null);
-  const causticRef = useRef<HTMLDivElement | null>(null);
+  const groundLightRef = useRef<HTMLDivElement | null>(null);
   const lensMapContainerRef = useRef<HTMLDivElement | null>(null);
-  const primaryReflectionRef = useRef<HTMLDivElement | null>(null);
-  const secondaryReflectionRef = useRef<HTMLDivElement | null>(null);
-  const syncLensMapRef = useRef<(x: number, y: number) => void>(() => {});
+  const syncLensMapRef = useRef<(x: number, y: number, pressDepth: number) => void>(() => {});
+  const pressDepthRef = useRef(0);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true); // "Nad palcem" na krawędzi
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
-  const [simLight, setSimLight] = useState(false);
   const [sigmaDisplay, setSigmaDisplay] = useState<string>('0.00');
   const [activePointName, setActivePointName] = useState<string | null>(null);
 
   // Refy dla pętli fizyki 60fps
   const intentRef = useRef(intent);
   const edgeModeRef = useRef(edgeMode);
-  const simLightRef = useRef(simLight);
   const pointsRef = useRef(points);
 
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
-  useEffect(() => { simLightRef.current = simLight; }, [simLight]);
   useEffect(() => { pointsRef.current = points; }, [points]);
 
   // Stan żyroskopu
@@ -63,7 +59,7 @@ export default function SprytoLupaOverlay({
 
     const lensMap = new google.maps.Map(lensContainer, {
       center: mainMap.getCenter()?.toJSON() ?? { lat: 50.967, lng: 16.615 },
-      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 2),
+      zoom: Math.min(21, (mainMap.getZoom() ?? 12) + 1),
       mapTypeId: "satellite",
       disableDefaultUI: true,
       gestureHandling: "none",
@@ -93,11 +89,17 @@ export default function SprytoLupaOverlay({
       );
       if (!position) return;
       lensMap.setCenter(position);
-      lensMap.setZoom(Math.min(21, (mainMap.getZoom() ?? 12) + 2));
+      const zoomBoost = pressDepthRef.current > 0.8
+        ? 3
+        : pressDepthRef.current > 0.45
+          ? 2
+          : 1;
+      lensMap.setZoom(Math.min(21, (mainMap.getZoom() ?? 12) + zoomBoost));
     };
-    const scheduleSync = (x: number, y: number) => {
+    const scheduleSync = (x: number, y: number, pressDepth: number) => {
       pendingX = x;
       pendingY = y;
+      pressDepthRef.current = pressDepth;
       if (syncFrame) cancelAnimationFrame(syncFrame);
       syncFrame = requestAnimationFrame(synchronize);
     };
@@ -162,10 +164,9 @@ export default function SprytoLupaOverlay({
   useEffect(() => {
     const canvas = canvasRef.current;
     const lens = lensRef.current;
-    const caustic = causticRef.current;
-    const primaryReflection = primaryReflectionRef.current;
-    const secondaryReflection = secondaryReflectionRef.current;
-    if (!canvas || !lens || !caustic || !primaryReflection || !secondaryReflection) return;
+    const groundLight = groundLightRef.current;
+    const lensMapContainer = lensMapContainerRef.current;
+    if (!canvas || !lens || !groundLight || !lensMapContainer) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -207,11 +208,10 @@ export default function SprytoLupaOverlay({
       downTime: 0,
       downX: 0,
       downY: 0,
+      pressure: 0.5,
+      pressing: false,
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
-      rippleT: 0,
-      rippleX: 0,
-      rippleY: 0,
       lockedPoint: null as LupaPoint | null,
     };
 
@@ -227,6 +227,8 @@ export default function SprytoLupaOverlay({
     let previousTime = performance.now();
     let previousVx = 0;
     let previousVy = 0;
+    let pressDepth = 0;
+    let pressDepthVelocity = 0;
 
     // Super Suma Asertywna (ΣA)
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
@@ -255,6 +257,8 @@ export default function SprytoLupaOverlay({
       if (dist <= hitRadius) {
         // Złapanie kropli lub kliknięcie w jej środek
         drop.dragging = true;
+        drop.pressing = true;
+        drop.pressure = e.pressure || 0.5;
         drop.pointerId = e.pointerId;
         drop.targetX = null;
         drop.targetY = null;
@@ -295,6 +299,8 @@ export default function SprytoLupaOverlay({
       drop.lastY = py;
       drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
       drop.indentStrength = Math.min(1, drop.indentStrength + 0.25);
+      drop.pressure = e.pressure || drop.pressure;
+      if (Math.hypot(px - drop.downX, py - drop.downY) > 8) drop.pressing = false;
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -304,9 +310,6 @@ export default function SprytoLupaOverlay({
 
       // Krótkie kliknięcie w punkt wewnątrz kropli -> odpalenie scenariusza
       if (elapsed < 260 && moved < 10 && drop.lockedPoint) {
-        drop.rippleT = 1.0;
-        drop.rippleX = drop.downX;
-        drop.rippleY = drop.downY;
         onPointActivate?.(drop.lockedPoint);
       } else {
         // Pchnięcie z bezwładnością
@@ -315,6 +318,7 @@ export default function SprytoLupaOverlay({
       }
 
       drop.dragging = false;
+      drop.pressing = false;
       drop.pointerId = -1;
     };
 
@@ -322,6 +326,7 @@ export default function SprytoLupaOverlay({
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('pointerleave', onPointerUp);
 
     const loop = (time: number) => {
       const dt = Math.min(1 / 30, Math.max(1 / 240, (time - previousTime) / 1000));
@@ -403,12 +408,9 @@ export default function SprytoLupaOverlay({
         }
       }
 
-      if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
-
       ctx.clearRect(0, 0, W, H);
 
       const speed = Math.hypot(drop.vx, drop.vy);
-      const moveAngle = Math.atan2(drop.vy, drop.vx);
       const velocityChange = Math.hypot(drop.vx - previousVx, drop.vy - previousVy);
       const previousSpeed = Math.hypot(previousVx, previousVy);
       const directionDot = speed > 0.25 && previousSpeed > 0.25
@@ -419,6 +421,22 @@ export default function SprytoLupaOverlay({
       }
       previousVx = drop.vx;
       previousVy = drop.vy;
+
+      const stationaryPress =
+        drop.dragging &&
+        drop.pressing &&
+        Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY) <= 8;
+      const pressElapsed = Math.max(0, time - drop.downTime - 150);
+      const pressureRate = drop.pressure > 0.5
+        ? 1 + (drop.pressure - 0.5) * 2.4
+        : 1;
+      const pressTarget = stationaryPress
+        ? Math.min(1, pressElapsed / 1200 * pressureRate)
+        : 0;
+      const pressAcceleration = (pressTarget - pressDepth) * 78 - pressDepthVelocity * 14;
+      pressDepthVelocity += pressAcceleration * dt;
+      pressDepth = Math.max(0, Math.min(1, pressDepth + pressDepthVelocity * dt));
+      pressDepthRef.current = pressDepth;
 
       const flow = Math.min(1, speed / 16);
       const stretchTarget = flow * 0.105;
@@ -437,18 +455,12 @@ export default function SprytoLupaOverlay({
       surface.tremor += surface.tremorVelocity * dt;
       const surfaceTremor = Math.max(-0.055, Math.min(0.055, surface.tremor * 0.018));
 
-      // Kąt wirtualnego światła (żyroskop lub symulacja)
-      const lightAngle = simLightRef.current
-        ? t * 0.7
-        : gyroRef.current.hasEvent
-          ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
-          : -Math.PI * 0.72;
-
+      const moveAngle = Math.atan2(drop.vy, drop.vx);
       const directionX = Math.cos(moveAngle);
       const directionY = Math.sin(moveAngle);
-      const breath = Math.sin(t * 1.35) * 2.2;
-      const tremorRadius = surfaceTremor * 100;
-      const directionalRadius = surface.stretch * 72;
+      const breath = Math.sin(t * 1.35) * 1.6;
+      const tremorRadius = surfaceTremor * 42;
+      const directionalRadius = surface.stretch * 24;
       const radiusValues = [
         50 - directionX * directionalRadius - directionY * directionalRadius + breath + tremorRadius,
         50 + directionX * directionalRadius - directionY * directionalRadius - breath - tremorRadius,
@@ -458,7 +470,7 @@ export default function SprytoLupaOverlay({
         50 - directionY * directionalRadius + directionX * directionalRadius + tremorRadius * 0.5,
         50 - directionY * directionalRadius - directionX * directionalRadius - tremorRadius,
         50 + directionY * directionalRadius + directionX * directionalRadius + tremorRadius,
-      ].map((value) => `${Math.max(40, Math.min(60, value)).toFixed(2)}%`);
+      ].map((value) => `${Math.max(46, Math.min(54, value)).toFixed(2)}%`);
 
       lens.style.width = `${drop.r * 2}px`;
       lens.style.height = `${drop.r * 2}px`;
@@ -466,47 +478,21 @@ export default function SprytoLupaOverlay({
       lens.style.transform = [
         `translate3d(${drop.x}px, ${drop.y}px, 0)`,
         'translate(-50%, -50%)',
-        `rotate(${moveAngle}rad)`,
-        `scaleX(${(1 + surface.stretch).toFixed(4)})`,
-        `scaleY(${(1 - surface.stretch * 0.58 + Math.abs(surfaceTremor)).toFixed(4)})`,
+        'translateZ(0)',
+        `scaleX(${(1 + surface.stretch + pressDepth * 0.09).toFixed(4)})`,
+        `scaleY(${(1 - surface.stretch * 0.58 - pressDepth * 0.035 + Math.abs(surfaceTremor)).toFixed(4)})`,
       ].join(' ');
-      caustic.style.width = `${drop.r * 2.25}px`;
-      caustic.style.height = `${drop.r * 2.25}px`;
-      caustic.style.transform = [
-        `translate3d(${drop.x + 8}px, ${drop.y + 12}px, 0)`,
+      groundLight.style.width = `${drop.r * 2.45}px`;
+      groundLight.style.height = `${drop.r * 2.45}px`;
+      groundLight.style.opacity = `${0.66 + pressDepth * 0.2}`;
+      groundLight.style.transform = [
+        `translate3d(${drop.x}px, ${drop.y}px, 0)`,
         'translate(-50%, -50%)',
-        `rotate(${moveAngle}rad)`,
-        `scale(${(1 + surface.stretch * 0.55).toFixed(4)})`,
+        'translateZ(0)',
       ].join(' ');
-      syncLensMapRef.current(drop.x, drop.y);
-
-      const lightX = 50 + Math.cos(lightAngle) * 18;
-      const lightY = 31 + Math.sin(lightAngle) * 10;
-      const gyroX = (gyroRef.current.gamma || 0) * 0.1;
-      const gyroY = (gyroRef.current.beta || 0) * 0.025;
-      primaryReflection.style.background = `radial-gradient(ellipse at ${lightX.toFixed(1)}% ${lightY.toFixed(1)}%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.46) 5%, rgba(255,255,255,0.08) 12%, transparent 30%)`;
-      primaryReflection.style.transform = `rotate(${-moveAngle + 0.28}rad) translate(${gyroX.toFixed(2)}px, ${gyroY.toFixed(2)}px)`;
-      secondaryReflection.style.transform = `rotate(${-moveAngle - 0.18}rad) translate(${(-gyroX * 0.48).toFixed(2)}px, ${(-gyroY * 0.36).toFixed(2)}px)`;
-
-      // Fala po kliknięciu punktu wewnątrz kropli
-      if (drop.rippleT > 0) {
-        const rippleRadius = Math.max(8, (1 - drop.rippleT) * drop.r * 0.9);
-        const ripple = ctx.createRadialGradient(
-          drop.rippleX,
-          drop.rippleY,
-          rippleRadius * 0.55,
-          drop.rippleX,
-          drop.rippleY,
-          rippleRadius
-        );
-        ripple.addColorStop(0, 'rgba(255,255,255,0)');
-        ripple.addColorStop(0.72, `rgba(255,255,255,${drop.rippleT * 0.12})`);
-        ripple.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = ripple;
-        ctx.beginPath();
-        ctx.arc(drop.rippleX, drop.rippleY, rippleRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      lensMapContainer.style.transform = `scale(${(1.08 + pressDepth * 1.32).toFixed(4)}) translateZ(0)`;
+      lensMapContainer.style.filter = `brightness(${(1.12 + pressDepth * 0.035).toFixed(3)}) contrast(1.04)`;
+      syncLensMapRef.current(drop.x, drop.y, pressDepth);
 
       // Mikro-etykieta, gdy kropla stoi nad punktem
       if (drop.lockedPoint) {
@@ -534,22 +520,22 @@ export default function SprytoLupaOverlay({
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
+      canvas.removeEventListener('pointerleave', onPointerUp);
     };
   }, [onMapTap, onPointActivate]);
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 select-none">
       <div
-        ref={causticRef}
+        ref={groundLightRef}
         aria-hidden="true"
         className="pointer-events-none fixed left-0 top-0 z-10"
         style={{
-          width: 350,
-          height: 350,
-          borderRadius: '50%',
+          width: 382,
+          height: 382,
           background:
-            'radial-gradient(ellipse at 64% 73%, rgba(255,255,255,0.45) 0%, rgba(244,255,250,0.2) 13%, rgba(255,255,255,0.07) 25%, transparent 48%)',
-          filter: 'blur(5px)',
+            'radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(220,252,231,0.14) 55%, transparent 78%)',
+          filter: 'blur(9px)',
           mixBlendMode: 'screen',
           opacity: 0.68,
           transformOrigin: '50% 50%',
@@ -566,10 +552,15 @@ export default function SprytoLupaOverlay({
           height: 156,
           border: 'none',
           outline: 'none',
+          borderRadius: '50%',
           background: 'transparent',
+          overflow: 'hidden',
+          isolation: 'isolate',
           boxShadow:
             '6px 14px 22px rgba(0,0,0,0.42), inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
+          transform: 'translateZ(0)',
           transformOrigin: '50% 50%',
+          WebkitMaskImage: '-webkit-radial-gradient(white, black)',
           willChange: 'transform, border-radius, width, height',
         }}
       >
@@ -577,9 +568,10 @@ export default function SprytoLupaOverlay({
           ref={lensMapContainerRef}
           className="pointer-events-none absolute inset-[-6%]"
           style={{
-            transform: 'scale(1.06)',
+            transform: 'scale(1.08) translateZ(0)',
             transformOrigin: '50% 50%',
-            filter: 'brightness(1.035) contrast(1.04) saturate(1.05)',
+            filter: 'brightness(1.12) contrast(1.04)',
+            WebkitMaskImage: '-webkit-radial-gradient(white, black)',
           }}
         />
         <div
@@ -589,30 +581,6 @@ export default function SprytoLupaOverlay({
               'radial-gradient(circle at 50% 48%, transparent 53%, rgba(2,12,9,0.05) 67%, rgba(1,8,6,0.28) 100%)',
             boxShadow:
               'inset 0 0 2px rgba(0,0,0,0.35), inset 0 2px 6px rgba(255,255,255,0.65), inset 0 -6px 14px rgba(0,0,0,0.28)',
-          }}
-        />
-        <div
-          ref={primaryReflectionRef}
-          className="pointer-events-none absolute inset-[-16%]"
-          style={{
-            background:
-              'radial-gradient(ellipse at 30% 24%, rgba(255,255,255,0.88) 0%, rgba(255,255,255,0.46) 5%, rgba(255,255,255,0.08) 12%, transparent 30%)',
-            filter: 'blur(1px)',
-            mixBlendMode: 'screen',
-            opacity: 0.92,
-            willChange: 'transform, background',
-          }}
-        />
-        <div
-          ref={secondaryReflectionRef}
-          className="pointer-events-none absolute bottom-[7%] right-[4%] h-[24%] w-[15%]"
-          style={{
-            background:
-              'radial-gradient(ellipse at 65% 62%, rgba(255,255,255,0.62) 0%, rgba(235,255,250,0.2) 30%, transparent 72%)',
-            filter: 'blur(1px)',
-            mixBlendMode: 'screen',
-            opacity: 0.72,
-            willChange: 'transform',
           }}
         />
       </div>
@@ -671,15 +639,6 @@ export default function SprytoLupaOverlay({
           Żyroskop: {gyroState === 'on' ? 'ON' : gyroState === 'blocked' ? 'Zablok.' : 'OFF'}
         </button>
 
-        <button
-          style={{ border: 'none', outline: 'none' }}
-          onClick={() => setSimLight((v) => !v)}
-          className={`rounded-full px-3 py-1 font-medium ${
-            simLight ? 'bg-amber-500 text-white' : 'bg-slate-100 text-slate-700'
-          }`}
-        >
-          Światło
-        </button>
       </div>
     </div>
   );
