@@ -189,6 +189,12 @@ export default function SprytoLupaOverlay({
       });
     };
 
+    const impulseNodes = () => {
+      nodes.forEach((node, i) => {
+        node.vOffset += Math.sin(i * 0.6) * 8 / drop.r;
+      });
+    };
+
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
       const intentMatch =
@@ -228,6 +234,7 @@ export default function SprytoLupaOverlay({
       const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
       if (drop.dragging && dist > hitRadius) return;
 
+      impulseNodes();
       drop.downTime = performance.now();
       drop.downX = px;
       drop.downY = py;
@@ -321,6 +328,7 @@ export default function SprytoLupaOverlay({
       lastFrameTime = now;
       t += 0.032;
       drop.r = getBaseRadius();
+      let reachedTarget = false;
 
       if (!drop.dragging) {
         drop.indentStrength *= 0.84;
@@ -330,6 +338,7 @@ export default function SprytoLupaOverlay({
           const dy = drop.targetY - drop.y;
           const dist = Math.hypot(dx, dy);
           if (dist < 0.8 && Math.hypot(drop.vx, drop.vy) < 0.2) {
+            reachedTarget = dist > 0 || drop.vx !== 0 || drop.vy !== 0;
             drop.x = drop.targetX;
             drop.y = drop.targetY;
             drop.vx = 0;
@@ -446,13 +455,14 @@ export default function SprytoLupaOverlay({
         ? t * 0.7
         : gyroRef.current.hasEvent
           ? Math.atan2(gyroRef.current.beta - 35, gyroRef.current.gamma)
-          : -Math.PI * 0.72;
+          : -Math.PI * 0.75;
 
       const visualVx = drop.dragging ? (drop.x - previousX) / Math.max(frameTime, 0.01) : drop.vx;
       const visualVy = drop.dragging ? (drop.y - previousY) / Math.max(frameTime, 0.01) : drop.vy;
       const speed = Math.hypot(visualVx, visualVy);
       const motionAngle = Math.atan2(visualVy, visualVx);
-      if (speed < 0.05 && previousSpeed >= 0.05) {
+      if (reachedTarget || (speed < 0.05 && previousSpeed >= 0.05)) {
+        impulseNodes();
         exciteNodes(previousMotionAngle, Math.min(previousSpeed * 0.0005, 0.006));
       }
       if (speed >= 0.05) previousMotionAngle = motionAngle;
@@ -466,15 +476,19 @@ export default function SprytoLupaOverlay({
         const offsets = nodes.map((node) => node.rOffset);
         nodes.forEach((node, i) => {
           const theta = i * Math.PI * 2 / NUM_POINTS - motionAngle;
-          const movement = speed < 0.05 ? 0 : Math.min(speed / 30, 1);
-          const target = movement * (0.075 * Math.cos(2 * theta) - 0.035 * Math.cos(theta));
+          const align = Math.cos(2 * theta);
+          const dragDeform = Math.max(-22, Math.min(22, align * speed * 2.4));
+          const target = speed < 0.05 ? 0 : dragDeform / drop.r;
           const tension = offsets[(i + 1) % NUM_POINTS] + offsets[(i + NUM_POINTS - 1) % NUM_POINTS] - 2 * offsets[i];
           node.vOffset += (tension * 0.32 + (target - node.rOffset) * 0.045) * dt;
-          node.vOffset *= Math.pow(0.91, dt);
-          node.rOffset = Math.max(-0.2, Math.min(0.2, node.rOffset + node.vOffset * dt));
+          node.vOffset *= Math.pow(0.93, dt);
+          node.rOffset = Math.max(-22 / drop.r, Math.min(22 / drop.r, node.rOffset + node.vOffset * dt));
         });
       }
-      nodes.forEach((node, i) => { nodeOffsets[i] = node.rOffset; });
+      nodes.forEach((node, i) => {
+        const surfaceWave = speed < 0.05 ? Math.sin(now / 1000 * 1.4 + i * 0.4) * 1.2 : 0;
+        nodeOffsets[i] = node.rOffset + surfaceWave / drop.r;
+      });
       optics?.render(drop.x, drop.y, drop.r, lightAngle, nodeOffsets, W, H);
 
       if (dropRef.current) {

@@ -39,22 +39,26 @@ const fragmentShaderSource = `
     float z = sqrt(max(0.0, 1.0 - pow(min(normDist, 1.0), 2.2)));
     vec3 normal = normalize(vec3(direction * pow(min(normDist, 1.0), 1.2), z));
     vec2 lightDirection = vec2(cos(u_lightAngle), sin(u_lightAngle));
-    vec3 light = normalize(vec3(lightDirection * 0.65, 1.0));
-    vec3 halfVector = normalize(light + vec3(0.0, 0.0, 1.0));
-    float fresnel = pow(1.0 - z, 3.0);
-    float spec = pow(max(dot(normal, halfVector), 0.0), 90.0);
+    vec3 light = normalize(vec3(lightDirection, 0.55));
+    float fresnel = pow(1.0 - z, 2.4);
+    float spec = pow(max(dot(normal, light), 0.0), 90.0)
+      * smoothstep(0.1, 0.3, normDist);
     float rimSpec = pow(max(dot(direction, -lightDirection), 0.0), 5.0)
       * smoothstep(0.6, 1.0, normDist) * z;
 
-    float glassAlpha = fresnel * 0.48;
-    float specAlpha = min(0.85, spec * 0.85 + rimSpec * 0.2);
-    float innerAlpha = glassAlpha + specAlpha * (1.0 - glassAlpha);
-    vec3 innerColor = vec3(0.04, 0.08, 0.12) * glassAlpha
-      + vec3(1.0, 0.99, 0.96) * specAlpha * (1.0 - glassAlpha);
+    float glassAlpha = fresnel * 0.72;
+    float meniscus = smoothstep(0.8, 0.9, normDist)
+      * (1.0 - smoothstep(0.94, 0.99, normDist)) * 0.55;
+    float specAlpha = min(0.85, spec * 0.85 + rimSpec * 0.45);
+    float highlightAlpha = meniscus + specAlpha * (1.0 - meniscus);
+    float innerAlpha = glassAlpha + highlightAlpha * (1.0 - glassAlpha);
+    vec3 innerColor = vec3(4.0, 14.0, 24.0) / 255.0 * glassAlpha
+      + (vec3(210.0, 245.0, 255.0) / 255.0 * meniscus
+      + vec3(1.0, 0.99, 0.96) * specAlpha * (1.0 - meniscus)) * (1.0 - glassAlpha);
 
-    float shadow = exp(-pow((edgeDistance - 0.045) / 0.085, 2.0)) * 0.24;
+    float shadow = exp(-pow((edgeDistance - 0.045) / 0.085, 2.0)) * 0.62;
     float caustic = exp(-pow((edgeDistance - 0.12) / 0.055, 2.0))
-      * (0.25 + 0.75 * pow(max(dot(direction, -lightDirection), 0.0), 2.0)) * 0.3;
+      * (0.25 + 0.75 * pow(max(dot(direction, -lightDirection), 0.0), 2.0)) * 0.48;
     float outerAlpha = shadow + caustic * (1.0 - shadow);
     vec3 outerColor = vec3(0.02, 0.04, 0.07) * shadow
       + vec3(1.0, 0.98, 0.9) * caustic * (1.0 - shadow);
