@@ -15,6 +15,7 @@ export interface LupaPoint {
 }
 
 interface SprytoLupaOverlayProps {
+  mainMap: google.maps.Map;
   points?: LupaPoint[];
   onPointActivate?: (point: LupaPoint) => void;
   onMapTap?: (x: number, y: number) => void;
@@ -29,6 +30,7 @@ const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
 ];
 
 export default function SprytoLupaOverlay({
+  mainMap,
   points,
   onPointActivate,
   onMapTap,
@@ -37,6 +39,9 @@ export default function SprytoLupaOverlay({
   const dropRef = useRef<HTMLDivElement | null>(null);
   const dropInnerRef = useRef<HTMLDivElement | null>(null);
   const dropLightRef = useRef<HTMLDivElement | null>(null);
+  const lensContainerRef = useRef<HTMLDivElement | null>(null);
+  const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
+  const lastZoomRef = useRef<number | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -57,6 +62,99 @@ export default function SprytoLupaOverlay({
   }, [points]);
 
   const gyroRef = useRef({ beta: 35, gamma: 0, active: false, hasEvent: false });
+
+  useEffect(() => {
+    const container = lensContainerRef.current;
+    const center = mainMap.getCenter();
+    const mainZoom = mainMap.getZoom();
+    if (!container || !center || mainZoom === undefined) {
+      console.error('Nie udało się uruchomić mapy soczewki: brak kontenera lub widoku mapy.');
+      return;
+    }
+
+    const initialZoom = Math.min(21, Math.round(mainZoom) + 1);
+    const lensMap = new google.maps.Map(container, {
+      center,
+      zoom: initialZoom,
+      mapTypeId: mainMap.getMapTypeId(),
+      heading: mainMap.getHeading(),
+      tilt: mainMap.getTilt(),
+      disableDefaultUI: true,
+      gestureHandling: 'none',
+      clickableIcons: false,
+      keyboardShortcuts: false,
+      isFractionalZoomEnabled: false,
+    });
+    lastZoomRef.current = initialZoom;
+    const projectionOverlay = new google.maps.OverlayView();
+    let x = window.innerWidth / 2;
+    let y = window.innerHeight / 2;
+    let size = 0;
+    let lastCenter: google.maps.LatLng | null = null;
+
+    const synchronize = () => {
+      const projection = projectionOverlay.getProjection();
+      const zoom = mainMap.getZoom();
+      if (!projection || zoom === undefined) return;
+      const rect = mainMap.getDiv().getBoundingClientRect();
+      const position = projection.fromContainerPixelToLatLng(
+        new google.maps.Point(x - rect.left, y - rect.top)
+      );
+      if (!position) return;
+      const lensZoom = Math.min(21, Math.round(zoom) + 1);
+      if (lastZoomRef.current !== lensZoom) {
+        lensMap.setZoom(lensZoom);
+        lastZoomRef.current = lensZoom;
+      }
+      if (!lastCenter || !lastCenter.equals(position)) {
+        lensMap.setCenter(position);
+        lastCenter = position;
+      }
+    };
+
+    projectionOverlay.onAdd = () => {};
+    projectionOverlay.draw = synchronize;
+    projectionOverlay.onRemove = () => {};
+    projectionOverlay.setMap(mainMap);
+    syncLensRef.current = (nextX, nextY, nextSize) => {
+      x = nextX;
+      y = nextY;
+      if (size !== nextSize) {
+        size = nextSize;
+        lastCenter = null;
+        google.maps.event.trigger(lensMap, 'resize');
+      }
+      synchronize();
+    };
+
+    const copyLayers = () => {
+      lensMap.overlayMapTypes.clear();
+      mainMap.overlayMapTypes.forEach((layer) => lensMap.overlayMapTypes.push(layer));
+    };
+    copyLayers();
+    const listeners = [
+      mainMap.addListener('bounds_changed', synchronize),
+      mainMap.addListener('zoom_changed', synchronize),
+      mainMap.addListener('heading_changed', () => lensMap.setHeading(mainMap.getHeading() ?? 0)),
+      mainMap.addListener('tilt_changed', () => lensMap.setTilt(mainMap.getTilt() ?? 0)),
+      mainMap.addListener('maptypeid_changed', () => {
+        const mapTypeId = mainMap.getMapTypeId();
+        if (mapTypeId !== undefined) lensMap.setMapTypeId(mapTypeId);
+      }),
+      mainMap.overlayMapTypes.addListener('insert_at', copyLayers),
+      mainMap.overlayMapTypes.addListener('remove_at', copyLayers),
+      mainMap.overlayMapTypes.addListener('set_at', copyLayers),
+    ];
+
+    return () => {
+      syncLensRef.current = () => {};
+      listeners.forEach((listener) => listener.remove());
+      projectionOverlay.setMap(null);
+      lensMap.overlayMapTypes.clear();
+      google.maps.event.clearInstanceListeners(lensMap);
+      lastZoomRef.current = null;
+    };
+  }, [mainMap]);
 
   const enableGyro = async () => {
     try {
@@ -413,6 +511,7 @@ export default function SprytoLupaOverlay({
         dropRef.current.style.visibility = 'visible';
         dropInnerRef.current.style.transform = `rotate(${-angle}rad)`;
         dropLightRef.current.style.transform = `rotate(${lightAngle + Math.PI * 0.72}rad)`;
+        syncLensRef.current(drop.x, drop.y, size);
       }
 
       const traceDropPath = () => {
@@ -513,10 +612,27 @@ export default function SprytoLupaOverlay({
       >
         <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
           <div
+            ref={lensContainerRef}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              filter: 'brightness(1.16) contrast(1.06) saturate(1.10)',
+            }}
+          />
+          <div style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            background: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 80%)',
+          }} />
+          <div
             ref={dropLightRef}
             style={{
               position: 'absolute',
               inset: 0,
+              backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+              WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
               background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)',
             }}
           />
