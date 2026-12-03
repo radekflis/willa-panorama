@@ -503,12 +503,12 @@ export default function SprytoLupaOverlay({
           zIndex: 0,
           visibility: 'hidden',
           pointerEvents: 'none',
-          border: 'none',
+          border: 0,
           borderRadius: '50%',
           overflow: 'hidden',
-          backdropFilter: 'contrast(1.12) brightness(1.04) saturate(1.12)',
-          WebkitBackdropFilter: 'contrast(1.12) brightness(1.04) saturate(1.12)',
-          boxShadow: 'inset 0 3px 10px rgba(167, 243, 208, 0.45), inset 0 -8px 18px rgba(2, 44, 34, 0.65), inset 0 0 0 1px rgba(52, 211, 153, 0.28), 0 14px 26px rgba(0, 0, 0, 0.45)',
+          backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+          WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+          boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65), 0 20px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(16, 185, 129, 0.22), 0 0 54px rgba(34, 211, 238, 0.12)',
         }}
       >
         <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
@@ -517,21 +517,9 @@ export default function SprytoLupaOverlay({
             style={{
               position: 'absolute',
               inset: 0,
-              background: 'radial-gradient(circle at 30% 30%, rgba(110, 231, 183, 0.22) 0%, rgba(6, 78, 59, 0.14) 32%, rgba(2, 44, 34, 0.08) 65%, rgba(6, 78, 59, 0.42) 100%)',
+              background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)',
             }}
-          >
-            <div style={{
-              position: 'absolute',
-              top: '16%',
-              left: '20%',
-              width: '20%',
-              height: '10%',
-              borderRadius: '50%',
-              background: 'rgba(220, 252, 231, 0.72)',
-              transform: 'rotate(-35deg)',
-              filter: 'blur(1.5px)',
-            }} />
-          </div>
+          />
         </div>
       </div>
       <canvas
