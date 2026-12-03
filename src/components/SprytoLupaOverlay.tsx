@@ -1,6 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { createPluginHost, type LensPlugin } from '@/lib/sprytolupa/pluginRegistry';
 
 export type IntentCategory = 'all' | 'dzialki' | 'energia' | 'natura';
 
@@ -29,6 +32,8 @@ const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p5', label: 'Linia 110 kV · Węzeł', category: 'energia', x: W * 0.24, y: H * 0.62, actionType: 'native' },
 ];
 
+const activePlugins: LensPlugin[] = [];
+
 export default function SprytoLupaOverlay({
   mainMap,
   points,
@@ -42,7 +47,6 @@ export default function SprytoLupaOverlay({
   const dropLightRef = useRef<HTMLDivElement | null>(null);
   const lensContainerRef = useRef<HTMLDivElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
-  const lastZoomRef = useRef<number | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -73,25 +77,42 @@ export default function SprytoLupaOverlay({
       return;
     }
 
-    const initialZoom = Math.min(21, Math.round(mainZoom) + 1);
-    const lensMap = new google.maps.Map(container, {
-      center,
-      zoom: initialZoom,
-      mapTypeId: mainMap.getMapTypeId(),
-      heading: mainMap.getHeading(),
-      tilt: mainMap.getTilt(),
-      disableDefaultUI: true,
-      gestureHandling: 'none',
-      clickableIcons: false,
-      keyboardShortcuts: false,
-      isFractionalZoomEnabled: false,
+    const lensMap = new maplibregl.Map({
+      container,
+      center: [center.lng(), center.lat()],
+      zoom: Math.max(1, mainZoom - 0.5),
+      bearing: mainMap.getHeading() ?? 0,
+      pitch: mainMap.getTilt() ?? 0,
+      maxPitch: 85,
+      interactive: false,
+      attributionControl: false,
+      fadeDuration: 0,
+      style: {
+        version: 8,
+        sources: {
+          imagery: {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            maxzoom: 19,
+            attribution: 'Tiles &copy; Esri',
+          },
+        },
+        layers: [{ id: 'imagery', type: 'raster', source: 'imagery' }],
+      },
     });
-    lastZoomRef.current = initialZoom;
+    let pluginHost: ReturnType<typeof createPluginHost> | undefined;
+    lensMap.on('error', (event) => console.error('Błąd mapy soczewki:', event.error));
+    lensMap.on('load', () => {
+      pluginHost = createPluginHost(lensMap, activePlugins);
+      const position = lensMap.getCenter();
+      pluginHost.onViewportChange({ lng: position.lng, lat: position.lat, zoom: lensMap.getZoom() });
+    });
     const projectionOverlay = new google.maps.OverlayView();
     let x = window.innerWidth / 2;
     let y = window.innerHeight / 2;
     let size = 0;
-    let lastCenter: google.maps.LatLng | null = null;
+    let lastView: { lng: number; lat: number; zoom: number; bearing: number; pitch: number } | null = null;
 
     const synchronize = () => {
       const projection = projectionOverlay.getProjection();
@@ -102,15 +123,18 @@ export default function SprytoLupaOverlay({
         new google.maps.Point(x - rect.left, y - rect.top)
       );
       if (!position) return;
-      const lensZoom = Math.min(21, Math.round(zoom) + 1);
-      if (lastZoomRef.current !== lensZoom) {
-        lensMap.setZoom(lensZoom);
-        lastZoomRef.current = lensZoom;
-      }
-      if (!lastCenter || !lastCenter.equals(position)) {
-        lensMap.setCenter(position);
-        lastCenter = position;
-      }
+      const view = {
+        lng: position.lng(),
+        lat: position.lat(),
+        zoom: Math.max(1, zoom - 0.5),
+        bearing: mainMap.getHeading() ?? 0,
+        pitch: mainMap.getTilt() ?? 0,
+      };
+      if (lastView && lastView.lng === view.lng && lastView.lat === view.lat &&
+          lastView.zoom === view.zoom && lastView.bearing === view.bearing && lastView.pitch === view.pitch) return;
+      lensMap.jumpTo({ center: [view.lng, view.lat], zoom: view.zoom, bearing: view.bearing, pitch: view.pitch });
+      lastView = view;
+      pluginHost?.onViewportChange({ lng: view.lng, lat: view.lat, zoom: view.zoom });
     };
 
     projectionOverlay.onAdd = () => {};
@@ -122,38 +146,24 @@ export default function SprytoLupaOverlay({
       y = nextY;
       if (size !== nextSize) {
         size = nextSize;
-        lastCenter = null;
-        google.maps.event.trigger(lensMap, 'resize');
+        lensMap.resize();
       }
       synchronize();
     };
 
-    const copyLayers = () => {
-      lensMap.overlayMapTypes.clear();
-      mainMap.overlayMapTypes.forEach((layer) => lensMap.overlayMapTypes.push(layer));
-    };
-    copyLayers();
     const listeners = [
       mainMap.addListener('bounds_changed', synchronize),
       mainMap.addListener('zoom_changed', synchronize),
-      mainMap.addListener('heading_changed', () => lensMap.setHeading(mainMap.getHeading() ?? 0)),
-      mainMap.addListener('tilt_changed', () => lensMap.setTilt(mainMap.getTilt() ?? 0)),
-      mainMap.addListener('maptypeid_changed', () => {
-        const mapTypeId = mainMap.getMapTypeId();
-        if (mapTypeId !== undefined) lensMap.setMapTypeId(mapTypeId);
-      }),
-      mainMap.overlayMapTypes.addListener('insert_at', copyLayers),
-      mainMap.overlayMapTypes.addListener('remove_at', copyLayers),
-      mainMap.overlayMapTypes.addListener('set_at', copyLayers),
+      mainMap.addListener('heading_changed', synchronize),
+      mainMap.addListener('tilt_changed', synchronize),
     ];
 
     return () => {
       syncLensRef.current = () => {};
       listeners.forEach((listener) => listener.remove());
       projectionOverlay.setMap(null);
-      lensMap.overlayMapTypes.clear();
-      google.maps.event.clearInstanceListeners(lensMap);
-      lastZoomRef.current = null;
+      pluginHost?.destroy();
+      lensMap.remove();
     };
   }, [mainMap]);
 
@@ -619,7 +629,7 @@ export default function SprytoLupaOverlay({
               position: 'absolute',
               inset: 0,
               pointerEvents: 'none',
-              filter: 'brightness(1.16) contrast(1.06) saturate(1.10)',
+              filter: 'brightness(1.14) contrast(1.06) saturate(1.08)',
             }}
           />
           <div style={{

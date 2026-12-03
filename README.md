@@ -13,6 +13,14 @@ z embeddingiem z tego punktu z 2024 r. Suwak steruje widocznością nakładki.
 Pole Go korzysta z `/api/geo/intent` i wymaga serwerowego `GEMINI_API_KEY`:
 przenosi mapę nad rozpoznany cel, po czym wybiera pasującą warstwę.
 
+Wnętrze SprytoLupy wykorzystuje MapLibre GL JS i satelitarny podkład Esri
+World Imagery bez klucza API; warstwy zewnętrznej mapy Google nie są
+automatycznie kopiowane do soczewki. Wtyczki zgodne z interfejsem
+`LensPlugin` w `src/lib/sprytolupa/pluginRegistry.ts` można dodać do listy
+`activePlugins` w komponencie. Host udostępnia `setEnabled` i `destroy`;
+asynchroniczne `mount` powinno zakończyć się także po odmontowaniu komponentu,
+aby host mógł zwolnić zasoby wtyczki.
+
 Geologia Macrostrat działa bez konta Earth Engine. Dla pozostałych warstw
 ustaw na serwerze `GEE_SERVICE_ACCOUNT_JSON` (pełny JSON klucza konta
 serwisowego) i `GEE_PROJECT_ID`. Projekt Google Cloud musi mieć włączone
