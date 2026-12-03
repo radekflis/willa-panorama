@@ -506,9 +506,9 @@ export default function SprytoLupaOverlay({
           border: 'none',
           borderRadius: '50%',
           overflow: 'hidden',
-          backdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
-          WebkitBackdropFilter: 'contrast(1.12) brightness(1.08) saturate(1.08)',
-          boxShadow: 'inset 0 3px 10px rgba(255,255,255,0.55), inset 0 -6px 14px rgba(0,0,0,0.35), 0 14px 24px rgba(0,0,0,0.38)',
+          backdropFilter: 'contrast(1.12) brightness(1.04) saturate(1.12)',
+          WebkitBackdropFilter: 'contrast(1.12) brightness(1.04) saturate(1.12)',
+          boxShadow: 'inset 0 3px 10px rgba(167, 243, 208, 0.45), inset 0 -8px 18px rgba(2, 44, 34, 0.65), inset 0 0 0 1px rgba(52, 211, 153, 0.28), 0 14px 26px rgba(0, 0, 0, 0.45)',
         }}
       >
         <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
@@ -517,7 +517,7 @@ export default function SprytoLupaOverlay({
             style={{
               position: 'absolute',
               inset: 0,
-              background: 'radial-gradient(circle at 30% 30%, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.06) 28%, rgba(255,255,255,0.01) 62%, rgba(255,255,255,0.14) 100%)',
+              background: 'radial-gradient(circle at 30% 30%, rgba(110, 231, 183, 0.22) 0%, rgba(6, 78, 59, 0.14) 32%, rgba(2, 44, 34, 0.08) 65%, rgba(6, 78, 59, 0.42) 100%)',
             }}
           >
             <div style={{
@@ -527,7 +527,7 @@ export default function SprytoLupaOverlay({
               width: '20%',
               height: '10%',
               borderRadius: '50%',
-              background: 'rgba(255,255,255,0.65)',
+              background: 'rgba(220, 252, 231, 0.72)',
               transform: 'rotate(-35deg)',
               filter: 'blur(1.5px)',
             }} />
