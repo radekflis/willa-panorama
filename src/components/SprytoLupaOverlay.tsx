@@ -37,6 +37,7 @@ export default function SprytoLupaOverlay({
 }: SprytoLupaOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dropRef = useRef<HTMLDivElement | null>(null);
+  const dropShadowRef = useRef<HTMLDivElement | null>(null);
   const dropInnerRef = useRef<HTMLDivElement | null>(null);
   const dropLightRef = useRef<HTMLDivElement | null>(null);
   const lensContainerRef = useRef<HTMLDivElement | null>(null);
@@ -237,9 +238,6 @@ export default function SprytoLupaOverlay({
       downY: 0,
       indentStrength: 0,
       indentAngle: Math.PI * 0.5,
-      rippleT: 0,
-      rippleX: 0,
-      rippleY: 0,
       lockedPoint: null as LupaPoint | null,
       activeLayerPoint: null as LupaPoint | null,
       measureRingPoint: null as LupaPoint | null,
@@ -356,9 +354,6 @@ export default function SprytoLupaOverlay({
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
 
       if (elapsed < 260 && moved < 10 && drop.lockedPoint) {
-        drop.rippleT = 1.0;
-        drop.rippleX = drop.downX;
-        drop.rippleY = drop.downY;
         triggerPointAction(drop.lockedPoint);
       } else {
         drop.vx *= 1.18;
@@ -450,8 +445,6 @@ export default function SprytoLupaOverlay({
         }
       }
 
-      if (drop.rippleT > 0) drop.rippleT = Math.max(0, drop.rippleT - 0.035);
-
       ctx.clearRect(0, 0, W, H);
 
       // Aktywna warstwa / pierścień pomiarowy na mapie
@@ -514,37 +507,12 @@ export default function SprytoLupaOverlay({
         syncLensRef.current(drop.x, drop.y, size);
       }
 
-      const traceDropPath = () => {
-        ctx.beginPath();
-        ctx.ellipse(drop.x, drop.y, drop.r * scaleX, drop.r * scaleY, angle, 0, Math.PI * 2);
-      };
-
-      ctx.save();
-      traceDropPath();
-      ctx.clip();
-
-      if (drop.rippleT > 0) {
-        ctx.beginPath();
-        ctx.arc(drop.rippleX, drop.rippleY, (1 - drop.rippleT) * drop.r * 0.9, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${drop.rippleT * 0.9})`;
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
+      if (dropShadowRef.current) {
+        dropShadowRef.current.style.width = `${size}px`;
+        dropShadowRef.current.style.height = `${size}px`;
+        dropShadowRef.current.style.transform = `translate3d(${drop.x - size / 2}px, ${drop.y - size / 2}px, 0)`;
+        dropShadowRef.current.style.visibility = 'visible';
       }
-
-      if (drop.lockedPoint) {
-        ctx.beginPath();
-        ctx.arc(drop.lockedPoint.x, drop.lockedPoint.y, 16 + Math.sin(t * 4) * 2, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(16, 185, 129, 0.95)';
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-
-        ctx.font = '600 11px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-        ctx.textAlign = 'center';
-        ctx.fillText(drop.lockedPoint.label, drop.x, drop.y + drop.r * 0.68);
-      }
-
-      ctx.restore();
 
       animId = requestAnimationFrame(loop);
     };
@@ -594,6 +562,18 @@ export default function SprytoLupaOverlay({
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none' }}>
       <div
+        ref={dropShadowRef}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          visibility: 'hidden',
+          pointerEvents: 'none',
+          borderRadius: '50%',
+          boxShadow: '0 12px 24px rgba(0, 0, 0, 0.35)',
+        }}
+      />
+      <div
         ref={dropRef}
         style={{
           position: 'absolute',
@@ -607,7 +587,7 @@ export default function SprytoLupaOverlay({
           overflow: 'hidden',
           backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
           WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-          boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65), 0 20px 42px rgba(0, 0, 0, 0.72), 0 0 28px rgba(16, 185, 129, 0.22), 0 0 54px rgba(34, 211, 238, 0.12)',
+          boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)',
         }}
       >
         <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
