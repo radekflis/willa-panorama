@@ -17,7 +17,11 @@ Wnętrze SprytoLupy wykorzystuje MapLibre GL JS i satelitarny podkład Esri
 World Imagery bez klucza API; warstwy zewnętrznej mapy Google nie są
 automatycznie kopiowane do soczewki. Wtyczki zgodne z interfejsem
 `LensPlugin` w `src/lib/sprytolupa/pluginRegistry.ts` można dodać do listy
-`activePlugins` w komponencie. Host udostępnia `setEnabled` i `destroy`;
+`pluginsByIntent` w komponencie. Przyciski paska wybierają wyłącznie warstwy
+wewnątrz kropli: Działki (GUGiK KIEG i KIUT), Energia (NASA Black Marble
+z 2016 r. i KIUT od zoomu 13), Natura (AWS Terrarium i Macrostrat);
+Wszystkie przywraca czysty podkład. Dostępność i pokrycie danych zależą od
+usług zewnętrznych. Host udostępnia `setEnabled` i `destroy`;
 asynchroniczne `mount` powinno zakończyć się także po odmontowaniu komponentu,
 aby host mógł zwolnić zasoby wtyczki.
 

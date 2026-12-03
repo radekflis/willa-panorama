@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { createPluginHost, type LensPlugin } from '@/lib/sprytolupa/pluginRegistry';
+import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
+import { dzialkiXray, energiaNegatyw, naturaRelief } from '@/lib/sprytolupa/plugins/corePlugins';
 
 export type IntentCategory = 'all' | 'dzialki' | 'energia' | 'natura';
 
@@ -32,7 +33,20 @@ const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p5', label: 'Linia 110 kV · Węzeł', category: 'energia', x: W * 0.24, y: H * 0.62, actionType: 'native' },
 ];
 
-const activePlugins: LensPlugin[] = [];
+const pluginsByIntent = {
+  dzialki: dzialkiXray,
+  energia: energiaNegatyw,
+  natura: naturaRelief,
+};
+const activePlugins = Object.values(pluginsByIntent);
+
+function selectLensPlugin(host: ReturnType<typeof createPluginHost>, intent: IntentCategory) {
+  const selected = intent === 'all' ? undefined : pluginsByIntent[intent];
+  for (const plugin of activePlugins) {
+    if (plugin !== selected) host.setEnabled(plugin.id, false);
+  }
+  if (selected) host.setEnabled(selected.id, true);
+}
 
 export default function SprytoLupaOverlay({
   mainMap,
@@ -47,6 +61,7 @@ export default function SprytoLupaOverlay({
   const dropLightRef = useRef<HTMLDivElement | null>(null);
   const lensContainerRef = useRef<HTMLDivElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
+  const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -105,6 +120,8 @@ export default function SprytoLupaOverlay({
     lensMap.on('error', (event) => console.error('Błąd mapy soczewki:', event.error));
     lensMap.on('load', () => {
       pluginHost = createPluginHost(lensMap, activePlugins);
+      pluginHostRef.current = pluginHost;
+      selectLensPlugin(pluginHost, intentRef.current);
       const position = lensMap.getCenter();
       pluginHost.onViewportChange({ lng: position.lng, lat: position.lat, zoom: lensMap.getZoom() });
     });
@@ -162,6 +179,7 @@ export default function SprytoLupaOverlay({
       syncLensRef.current = () => {};
       listeners.forEach((listener) => listener.remove());
       projectionOverlay.setMap(null);
+      pluginHostRef.current = null;
       pluginHost?.destroy();
       lensMap.remove();
     };
@@ -659,7 +677,11 @@ export default function SprytoLupaOverlay({
       {/* Górny pasek intencji + ΣA */}
       <div style={{ ...pillStyle, top: 12 }}>
         {(['all', 'dzialki', 'energia', 'natura'] as IntentCategory[]).map((cat) => (
-          <button key={cat} onClick={() => setIntent(cat)} style={btnStyle(intent === cat)}>
+          <button key={cat} onClick={() => {
+            intentRef.current = cat;
+            setIntent(cat);
+            if (pluginHostRef.current) selectLensPlugin(pluginHostRef.current, cat);
+          }} style={btnStyle(intent === cat)}>
             {cat === 'all' ? 'Wszystkie' : cat.charAt(0).toUpperCase() + cat.slice(1)}
           </button>
         ))}
