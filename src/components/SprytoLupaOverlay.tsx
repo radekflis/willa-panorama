@@ -278,6 +278,7 @@ export default function SprytoLupaOverlay({
     let mapPointerId: number | null = null;
 
     const onPointerDown = (e: PointerEvent) => {
+      e.preventDefault();
       if (mapPointerId !== null) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
@@ -307,6 +308,17 @@ export default function SprytoLupaOverlay({
         drop.targetY = py;
         canvas.setPointerCapture(e.pointerId);
         onMapTap?.(px, py);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
+      for (const touch of Array.from(e.changedTouches)) {
+        if (Math.hypot(touch.clientX - rect.left - drop.x, touch.clientY - rect.top - drop.y) <= hitRadius) {
+          e.preventDefault();
+          break;
+        }
       }
     };
 
@@ -365,6 +377,7 @@ export default function SprytoLupaOverlay({
     };
 
     canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
@@ -523,6 +536,7 @@ export default function SprytoLupaOverlay({
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
       canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerUp);
@@ -560,7 +574,10 @@ export default function SprytoLupaOverlay({
   });
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none' }}>
+    <div
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ position: 'fixed', inset: 0, zIndex: 40, pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' }}
+    >
       <div
         ref={dropShadowRef}
         style={{
@@ -575,6 +592,7 @@ export default function SprytoLupaOverlay({
       />
       <div
         ref={dropRef}
+        onContextMenu={(e) => e.preventDefault()}
         style={{
           position: 'absolute',
           left: 0,
@@ -582,6 +600,10 @@ export default function SprytoLupaOverlay({
           zIndex: 0,
           visibility: 'hidden',
           pointerEvents: 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          touchAction: 'none',
           border: 0,
           borderRadius: '50%',
           overflow: 'hidden',
@@ -620,7 +642,8 @@ export default function SprytoLupaOverlay({
       </div>
       <canvas
         ref={canvasRef}
-        style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'auto', touchAction: 'none' }}
+        onContextMenu={(e) => e.preventDefault()}
+        style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' }}
       />
 
       {/* Górny pasek intencji + ΣA */}
