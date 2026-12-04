@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
+import { ArrowUp } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
 import { dzialkiXray, energiaNegatyw, naturaRelief } from '@/lib/sprytolupa/plugins/corePlugins';
@@ -47,6 +48,22 @@ interface XrayRequest {
   radiusM: number;
 }
 
+interface AskMatch {
+  name: string | null;
+  commodity: string | null;
+  country: string | null;
+  layer_slug: string;
+  lng: number;
+  lat: number;
+}
+
+interface AskResult {
+  matches: AskMatch[];
+  target: { lng: number; lat: number; zoom: number } | null;
+  summary: string;
+  suggestedCommodities: string[];
+}
+
 const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p1', label: 'Działka 142/4 · 1.2 ha', category: 'dzialki', x: W * 0.28, y: H * 0.34, actionType: 'layer' },
   { id: 'p2', label: 'BESS 200 MW · GPZ', category: 'energia', x: W * 0.68, y: H * 0.38, actionType: 'layer' },
@@ -85,6 +102,8 @@ export default function SprytoLupaOverlay({
   const xrayPopoverRef = useRef<HTMLDivElement | null>(null);
   const xrayCardRef = useRef<HTMLElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
+  const centerDropRef = useRef<() => void>(() => {});
+  const askControllerRef = useRef<AbortController | null>(null);
   const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
@@ -93,6 +112,11 @@ export default function SprytoLupaOverlay({
   const [xrayResult, setXrayResult] = useState<XrayResult | null>(null);
   const [xrayPopoverOpen, setXrayPopoverOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [askQuery, setAskQuery] = useState('');
+  const [askFocused, setAskFocused] = useState(false);
+  const [askBusy, setAskBusy] = useState(false);
+  const [askResult, setAskResult] = useState<AskResult | null>(null);
+  const [askError, setAskError] = useState<string | null>(null);
 
   const intentRef = useRef(intent);
   const edgeModeRef = useRef(edgeMode);
@@ -104,6 +128,7 @@ export default function SprytoLupaOverlay({
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
   useEffect(() => { simLightRef.current = simLight; }, [simLight]);
+  useEffect(() => () => askControllerRef.current?.abort(), []);
   useEffect(() => {
     if (!xrayPopoverOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
@@ -286,6 +311,40 @@ export default function SprytoLupaOverlay({
     }
   };
 
+  const flyTo = (target: { lng: number; lat: number; zoom: number }) => {
+    mainMap.panTo({ lng: target.lng, lat: target.lat });
+    mainMap.setZoom(target.zoom);
+    centerDropRef.current();
+  };
+
+  const searchAsk = async (query: string) => {
+    if (!query.trim()) return;
+    askControllerRef.current?.abort();
+    const controller = new AbortController();
+    askControllerRef.current = controller;
+    setAskQuery(query);
+    setAskBusy(true);
+    setAskError(null);
+    setAskResult(null);
+    try {
+      const response = await fetch('/api/sprytolupa/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query }),
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Wyszukiwanie jest niedostępne.');
+      if (controller.signal.aborted) return;
+      setAskResult(result as AskResult);
+      if (result.matches.length > 0 && result.target) flyTo(result.target);
+    } catch (error) {
+      if (!controller.signal.aborted) setAskError(error instanceof Error ? error.message : 'Wyszukiwanie jest niedostępne.');
+    } finally {
+      if (!controller.signal.aborted) setAskBusy(false);
+    }
+  };
+
   useEffect(() => {
     const onOrient = (e: DeviceOrientationEvent) => {
       if (!gyroRef.current.active) return;
@@ -348,6 +407,18 @@ export default function SprytoLupaOverlay({
       lockedPoint: null as LupaPoint | null,
       activeLayerPoint: null as LupaPoint | null,
       measureRingPoint: null as LupaPoint | null,
+    };
+
+    centerDropRef.current = () => {
+      drop.dragging = false;
+      drop.pointerId = -1;
+      drop.x = window.innerWidth / 2;
+      drop.y = window.innerHeight / 2;
+      drop.targetX = drop.x;
+      drop.targetY = drop.y;
+      drop.vx = 0;
+      drop.vy = 0;
+      syncLensRef.current(drop.x, drop.y, drop.r * 2);
     };
 
     let animId = 0;
@@ -687,6 +758,7 @@ export default function SprytoLupaOverlay({
     animId = requestAnimationFrame(loop);
 
     return () => {
+      centerDropRef.current = () => {};
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
       dropElement.removeEventListener('pointerdown', onPointerDown);
@@ -885,6 +957,46 @@ export default function SprytoLupaOverlay({
           {statusMsg}
         </div>
       )}
+
+      <div
+        onPointerDown={(event) => event.stopPropagation()}
+        onTouchStart={(event) => event.stopPropagation()}
+        style={{ position: 'fixed', bottom: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 50, pointerEvents: 'auto', width: 'min(448px, calc(100vw - 24px))', touchAction: 'manipulation' }}
+      >
+        {(askResult || askError || askBusy) && (
+          <div aria-live="polite" style={{ marginBottom: 8, padding: '10px 12px', borderRadius: 8, background: 'rgba(20, 32, 29, 0.94)', color: '#f5f8f6', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', boxShadow: '0 8px 24px rgba(0,0,0,0.2)', fontFamily: 'system-ui, sans-serif', fontSize: 12 }}>
+            <div>{askBusy ? 'Szukam…' : askError ?? (askResult?.matches.length ? askResult.summary : 'Brak trafień w bazie — spróbuj np. Mauretania')}</div>
+            {askResult && askResult.matches.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, maxHeight: 140, overflowY: 'auto', touchAction: 'pan-y' }}>
+                {askResult.matches.map((match, index) => (
+                  <button key={`${match.layer_slug}-${match.lng}-${match.lat}-${index}`} type="button" onClick={() => flyTo({ lng: match.lng, lat: match.lat, zoom: 10 })} style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: '1px solid rgba(201,225,211,0.35)', borderRadius: 4, padding: '5px 8px', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 11, cursor: 'pointer' }}>
+                    {match.name || 'Złoże bez nazwy'}
+                  </button>
+                ))}
+                {askResult.suggestedCommodities.map((commodity) => (
+                  <button key={commodity} type="button" onClick={() => void searchAsk([askResult.matches[0]?.country, commodity].filter(Boolean).join(' '))} style={{ border: '1px solid rgba(233,202,134,0.45)', borderRadius: 4, padding: '5px 8px', background: 'rgba(233,202,134,0.12)', color: '#f7dca0', fontSize: 11, cursor: 'pointer' }}>
+                    {commodity}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        <form onSubmit={(event) => { event.preventDefault(); void searchAsk(askQuery); }} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 6px 14px', borderRadius: 8, background: 'rgba(250,252,250,0.92)', border: '1px solid rgba(216,228,220,0.9)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', boxShadow: '0 6px 22px rgba(0,0,0,0.14)' }}>
+          <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
+            {!askQuery && !askFocused && (
+              <div aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', gap: 4, pointerEvents: 'none', color: '#63756b', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden' }}>
+                <span className="animate-pulse" style={{ color: '#285e45', fontWeight: 700 }}>|</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Zapytaj lupę: np. Mauretania, miedź…</span>
+              </div>
+            )}
+            <input aria-label="Zapytaj lupę" value={askQuery} onChange={(event) => setAskQuery(event.target.value)} onFocus={() => setAskFocused(true)} onBlur={() => setAskFocused(false)} maxLength={200} style={{ boxSizing: 'border-box', width: '100%', minWidth: 0, padding: '6px 0', border: 0, outline: 0, background: 'transparent', color: '#182b22', fontSize: 16, userSelect: 'text', WebkitUserSelect: 'text' }} />
+          </div>
+          <button type="submit" disabled={askBusy || !askQuery.trim()} aria-label="Szukaj" title="Szukaj" style={{ display: 'grid', placeItems: 'center', width: 32, height: 32, flexShrink: 0, border: 0, borderRadius: 6, background: '#285e45', color: '#fff', cursor: 'pointer', opacity: askBusy || !askQuery.trim() ? 0.5 : 1 }}>
+            <ArrowUp size={17} />
+          </button>
+        </form>
+      </div>
 
       {/* Dolny pasek sterowania */}
       <div style={{ ...pillStyle, bottom: 16 }}>
