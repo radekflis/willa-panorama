@@ -1,4 +1,5 @@
 import * as maplibregl from 'maplibre-gl';
+import { mauritaniaMineralsPlugin } from '../../../lib/sprytolupa/plugins/mauritaniaMinerals';
 
 export interface LensPlugin {
   id: string;
@@ -12,6 +13,7 @@ export interface LensPlugin {
 }
 
 const registeredProtocols = new WeakSet<LensPlugin>();
+export const registeredLensPlugins: LensPlugin[] = [mauritaniaMineralsPlugin];
 
 export function createPluginHost(map: maplibregl.Map, plugins: LensPlugin[]) {
   type Viewport = { lng: number; lat: number; zoom: number };
@@ -73,7 +75,7 @@ export function createPluginHost(map: maplibregl.Map, plugins: LensPlugin[]) {
     }
   };
 
-  for (const plugin of plugins) {
+  for (const plugin of [...plugins, ...registeredLensPlugins.filter((registered) => !plugins.some((plugin) => plugin.id === registered.id))]) {
     if (entries.has(plugin.id)) {
       console.error(`Powtórzony identyfikator wtyczki soczewki: ${plugin.id}`);
       continue;
