@@ -29,7 +29,16 @@ interface SprytoLupaOverlayProps {
 interface XrayResult {
   baseCrossIndex: number;
   totalLayersHit: number;
-  layers: { source_name: string; data_vintage: string | null }[];
+  synergyMultiplier?: number;
+  layers: {
+    layer_slug?: string;
+    source_name: string;
+    data_vintage: string | null;
+    feature_count: number;
+    category?: string;
+    sample_names?: string[];
+    caveat?: string | null;
+  }[];
 }
 
 interface XrayRequest {
@@ -73,6 +82,7 @@ export default function SprytoLupaOverlay({
   const dropInnerRef = useRef<HTMLDivElement | null>(null);
   const dropLightRef = useRef<HTMLDivElement | null>(null);
   const lensContainerRef = useRef<HTMLDivElement | null>(null);
+  const xrayPopoverRef = useRef<HTMLDivElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
   const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
@@ -80,6 +90,7 @@ export default function SprytoLupaOverlay({
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
   const [simLight, setSimLight] = useState(false);
   const [xrayResult, setXrayResult] = useState<XrayResult | null>(null);
+  const [xrayPopoverOpen, setXrayPopoverOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const intentRef = useRef(intent);
@@ -90,6 +101,21 @@ export default function SprytoLupaOverlay({
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
   useEffect(() => { simLightRef.current = simLight; }, [simLight]);
+  useEffect(() => {
+    if (!xrayPopoverOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!xrayPopoverRef.current?.contains(event.target as Node)) setXrayPopoverOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setXrayPopoverOpen(false);
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [xrayPopoverOpen]);
   useEffect(() => {
     if (points && points.length > 0) pointsRef.current = points;
   }, [points]);
@@ -720,7 +746,7 @@ export default function SprytoLupaOverlay({
       />
 
       {/* Górny pasek intencji + ΣA */}
-      <div style={{ ...pillStyle, top: 12 }}>
+      <div style={{ ...pillStyle, top: 12, zIndex: xrayPopoverOpen ? 51 : 50 }}>
         {(['all', 'dzialki', 'energia', 'natura'] as IntentCategory[]).map((cat) => (
           <button key={cat} onClick={() => {
             intentRef.current = cat;
@@ -730,10 +756,56 @@ export default function SprytoLupaOverlay({
             {cat === 'all' ? 'Wszystkie' : cat.charAt(0).toUpperCase() + cat.slice(1)}
           </button>
         ))}
-        <span style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, color: '#047857', marginLeft: 4 }}>
-          ΣA {(xrayResult?.baseCrossIndex ?? 0).toFixed(2)}
-        </span>
-        {xrayResult && xrayResult.totalLayersHit > 0 && xrayResult.layers[0]?.source_name && (
+        <div ref={xrayPopoverRef} style={{ position: 'relative', marginLeft: 4 }}>
+          <button
+            type="button"
+            aria-expanded={xrayPopoverOpen}
+            aria-controls="sprytolupa-xray-results"
+            onClick={() => setXrayPopoverOpen((open) => !open)}
+            style={{ border: 0, padding: '4px 2px', background: 'transparent', cursor: 'pointer', fontFamily: 'ui-monospace, monospace', fontSize: 11, fontWeight: 600, color: '#047857', whiteSpace: 'nowrap' }}
+          >
+            ΣA {(xrayResult?.baseCrossIndex ?? 0).toFixed(2)}
+          </button>
+          {xrayPopoverOpen && (
+            <section
+              id="sprytolupa-xray-results"
+              aria-label="Wyniki Super Sumy"
+              style={{ position: 'absolute', top: 'calc(100% + 10px)', right: 0, width: 'min(300px, calc(100vw - 24px))', maxHeight: 'min(60vh, 400px)', overflowY: 'auto', boxSizing: 'border-box', padding: 14, borderRadius: 8, border: '1px solid rgba(185, 225, 203, 0.25)', background: 'rgba(9, 28, 22, 0.94)', color: '#f1f8f3', boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', fontFamily: 'system-ui, sans-serif', touchAction: 'pan-y' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                <strong style={{ fontSize: 14 }}>Super Suma Σ!</strong>
+                <strong style={{ fontSize: 16, fontFamily: 'ui-monospace, monospace' }}>{(xrayResult?.baseCrossIndex ?? 0).toFixed(2)}</strong>
+              </div>
+              {xrayResult?.synergyMultiplier !== undefined && xrayResult.synergyMultiplier > 1 && (
+                <div style={{ display: 'inline-block', marginTop: 8, padding: '3px 6px', borderRadius: 4, background: 'rgba(221, 193, 109, 0.18)', color: '#f2d794', fontSize: 11, fontWeight: 600 }}>
+                  Synergia ×{xrayResult.synergyMultiplier.toFixed(2)}
+                </div>
+              )}
+              {!xrayResult ? (
+                <p style={{ margin: '12px 0 0', color: '#c4d5ca', fontSize: 12 }}>Oczekiwanie na dane PostGIS</p>
+              ) : xrayResult.totalLayersHit === 0 ? (
+                <p style={{ margin: '12px 0 0', color: '#c4d5ca', fontSize: 12 }}>Brak przecięć w promieniu skanowania</p>
+              ) : (
+                <ul style={{ listStyle: 'none', margin: '12px 0 0', padding: 0 }}>
+                  {xrayResult.layers.map((layer, index) => (
+                    <li key={layer.layer_slug ?? `${layer.source_name}-${index}`} style={{ padding: '9px 0', borderTop: '1px solid rgba(185, 225, 203, 0.16)', overflowWrap: 'anywhere' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                        <strong style={{ fontSize: 12 }}>{layer.source_name}{layer.data_vintage ? ` · ${layer.data_vintage}` : ''}</strong>
+                        <span style={{ flexShrink: 0, color: '#d8e8dc', fontSize: 11 }}>{layer.feature_count} trafień</span>
+                      </div>
+                      {layer.category && <div style={{ marginTop: 3, color: '#a6c4b1', fontSize: 10 }}>{layer.category}</div>}
+                      {layer.sample_names && layer.sample_names.length > 0 && (
+                        <div style={{ marginTop: 5, color: '#d8e8dc', fontSize: 11, lineHeight: 1.4 }}>{layer.sample_names.slice(0, 3).join(' · ')}</div>
+                      )}
+                      {layer.caveat && <div style={{ marginTop: 5, color: '#b8c8bc', fontSize: 10, lineHeight: 1.4 }}>{layer.caveat}</div>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+        </div>
+        {!xrayPopoverOpen && xrayResult && xrayResult.totalLayersHit > 0 && xrayResult.layers[0]?.source_name && (
           <span style={{ position: 'absolute', top: '100%', right: 12, maxWidth: '80%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: '#315f42', background: 'rgba(255,255,255,0.88)', padding: '2px 6px', borderRadius: 4 }}>
             {xrayResult.layers[0].source_name}{xrayResult.layers[0].data_vintage ? ` · ${xrayResult.layers[0].data_vintage}` : ''}
           </span>
