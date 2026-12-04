@@ -1,0 +1,365 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.84846,
+          26.34989
+        ]
+      },
+      "properties": {
+        "name": "Bou Craa",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10159143",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.33599,
+          22.87368
+        ]
+      },
+      "properties": {
+        "name": "Guelb El Rhein",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10183317",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -16.76076,
+          14.83368
+        ]
+      },
+      "properties": {
+        "name": "Lam Lam Mine",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10021384",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -16.4153,
+          14.7506
+        ]
+      },
+      "properties": {
+        "name": "Taiba-Tobene",
+        "commodity": null,
+        "dev_stat": "Plant",
+        "dep_id": "10134656",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -17.1486,
+          14.8839
+        ]
+      },
+      "properties": {
+        "name": "Daroj Phos-Acid Plant",
+        "commodity": null,
+        "dev_stat": "Plant",
+        "dep_id": "10135037",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -17.0819,
+          14.80061
+        ]
+      },
+      "properties": {
+        "name": "Pallo Thies",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10158672",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -7.99822,
+          17.00041
+        ]
+      },
+      "properties": {
+        "name": "Koma Bangou",
+        "commodity": null,
+        "dev_stat": "Prospect",
+        "dep_id": "10231853",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -16.9153,
+          14.8839
+        ]
+      },
+      "properties": {
+        "name": "Thies Mines",
+        "commodity": null,
+        "dev_stat": "Past Producer",
+        "dep_id": "60000673",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -16.8153,
+          15.10058
+        ]
+      },
+      "properties": {
+        "name": "Taiba Deposit",
+        "commodity": null,
+        "dev_stat": "Past Producer",
+        "dep_id": "60000674",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -13.99849,
+          23.0001
+        ]
+      },
+      "properties": {
+        "name": "Agracha Deposit",
+        "commodity": null,
+        "dev_stat": "Occurrence",
+        "dep_id": "10008267",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -10.33081,
+          20.26006
+        ]
+      },
+      "properties": {
+        "name": "El Rhein Mine",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10021369",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -13.13502,
+          24.66165
+        ]
+      },
+      "properties": {
+        "name": "Bu-Craamine",
+        "commodity": null,
+        "dev_stat": "Past Producer",
+        "dep_id": "10081110",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.71517,
+          22.68342
+        ]
+      },
+      "properties": {
+        "name": "F&#39;Derik Mine",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10084939",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.66517,
+          22.66676
+        ]
+      },
+      "properties": {
+        "name": "Rouessa Mine",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10084940",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.66517,
+          22.66676
+        ]
+      },
+      "properties": {
+        "name": "Tazadit Mine",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10084941",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.7485,
+          22.4501
+        ]
+      },
+      "properties": {
+        "name": "F&#39;Derik",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "10158598",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -7.33171,
+          26.76651
+        ]
+      },
+      "properties": {
+        "name": "Ghara Djebilet",
+        "commodity": null,
+        "dev_stat": "Prospect",
+        "dep_id": "10158660",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -14.58184,
+          19.50029
+        ]
+      },
+      "properties": {
+        "name": "Akjoujt",
+        "commodity": null,
+        "dev_stat": "Past Producer",
+        "dep_id": "10232179",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -13.69853,
+          20.80021
+        ]
+      },
+      "properties": {
+        "name": "Bou Naga",
+        "commodity": null,
+        "dev_stat": "Plant",
+        "dep_id": "10305137",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -12.61515,
+          26.58318
+        ]
+      },
+      "properties": {
+        "name": "Bu Craa",
+        "commodity": null,
+        "dev_stat": "Producer",
+        "dep_id": "60000678",
+        "mrds_tier": "mrds-high",
+        "country": "Mauritania"
+      }
+    }
+  ]
+}

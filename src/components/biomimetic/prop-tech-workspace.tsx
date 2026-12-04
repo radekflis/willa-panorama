@@ -148,6 +148,7 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
           center: DEFAULT_POINT,
           zoom: 12,
           mapTypeId: "satellite",
+          gestureHandling: "greedy",
           tilt: 45,
           streetViewControl: false,
           mapTypeControl: false,

@@ -98,6 +98,8 @@ export default function SprytoLupaOverlay({
   const edgeModeRef = useRef(edgeMode);
   const simLightRef = useRef(simLight);
   const pointsRef = useRef<LupaPoint[]>(points ?? []);
+  const pointsPropRef = useRef(points);
+  pointsPropRef.current = points;
 
   useEffect(() => { intentRef.current = intent; }, [intent]);
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
@@ -243,6 +245,7 @@ export default function SprytoLupaOverlay({
 
     const listeners = [
       mainMap.addListener('bounds_changed', synchronize),
+      mainMap.addListener('center_changed', synchronize),
       mainMap.addListener('zoom_changed', synchronize),
       mainMap.addListener('heading_changed', synchronize),
       mainMap.addListener('tilt_changed', synchronize),
@@ -298,7 +301,8 @@ export default function SprytoLupaOverlay({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const dropElement = dropRef.current;
+    if (!canvas || !dropElement) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -315,7 +319,7 @@ export default function SprytoLupaOverlay({
       canvas.style.width = `${W}px`;
       canvas.style.height = `${H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (!points || points.length === 0) {
+      if (!pointsPropRef.current || pointsPropRef.current.length === 0) {
         pointsRef.current = getDefaultPoints(W, H);
       }
     };
@@ -377,60 +381,29 @@ export default function SprytoLupaOverlay({
       setTimeout(() => setStatusMsg(null), 2600);
     };
 
-    let mapPointerId: number | null = null;
-
+    let multiTouchActive = false;
     const onPointerDown = (e: PointerEvent) => {
+      if (drop.dragging || multiTouchActive) return;
       e.preventDefault();
-      if (mapPointerId !== null) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
       const py = e.clientY - rect.top;
-      const dist = Math.hypot(px - drop.x, py - drop.y);
-      const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
-      if (drop.dragging && dist > hitRadius) return;
 
       drop.downTime = performance.now();
       drop.downX = px;
       drop.downY = py;
-
-      if (dist <= hitRadius) {
-        drop.dragging = true;
-        drop.pointerId = e.pointerId;
-        drop.targetX = null;
-        drop.targetY = null;
-        drop.lastX = px;
-        drop.lastY = py;
-        drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
-        drop.indentStrength = 0.7;
-        canvas.setPointerCapture(e.pointerId);
-      } else {
-        // Tap-to-Glide
-        mapPointerId = e.pointerId;
-        drop.targetX = px;
-        drop.targetY = py;
-        canvas.setPointerCapture(e.pointerId);
-        onMapTap?.(px, py);
-      }
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      const rect = canvas.getBoundingClientRect();
-      const hitRadius = drop.r + (edgeModeRef.current ? 44 : 18);
-      for (const touch of Array.from(e.changedTouches)) {
-        if (Math.hypot(touch.clientX - rect.left - drop.x, touch.clientY - rect.top - drop.y) <= hitRadius) {
-          e.preventDefault();
-          break;
-        }
-      }
+      drop.dragging = true;
+      drop.pointerId = e.pointerId;
+      drop.targetX = null;
+      drop.targetY = null;
+      drop.lastX = px;
+      drop.lastY = py;
+      drop.indentAngle = Math.atan2(py - drop.y, px - drop.x);
+      drop.indentStrength = 0.7;
+      dropElement.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerId === mapPointerId) {
-        const rect = canvas.getBoundingClientRect();
-        drop.targetX = e.clientX - rect.left;
-        drop.targetY = e.clientY - rect.top;
-        return;
-      }
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
       const rect = canvas.getBoundingClientRect();
       const px = e.clientX - rect.left;
@@ -454,22 +427,13 @@ export default function SprytoLupaOverlay({
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerId === mapPointerId) {
-        if (e.type === 'pointerup') {
-          const rect = canvas.getBoundingClientRect();
-          drop.targetX = e.clientX - rect.left;
-          drop.targetY = e.clientY - rect.top;
-        }
-        mapPointerId = null;
-        return;
-      }
       if (!drop.dragging || e.pointerId !== drop.pointerId) return;
       const elapsed = performance.now() - drop.downTime;
       const moved = Math.hypot(drop.lastX - drop.downX, drop.lastY - drop.downY);
 
-      if (elapsed < 260 && moved < 10 && drop.lockedPoint) {
+      if (e.type === 'pointerup' && elapsed < 260 && moved < 10 && drop.lockedPoint) {
         triggerPointAction(drop.lockedPoint);
-      } else {
+      } else if (e.type === 'pointerup') {
         drop.vx *= 1.18;
         drop.vy *= 1.18;
       }
@@ -478,11 +442,104 @@ export default function SprytoLupaOverlay({
       drop.pointerId = -1;
     };
 
-    canvas.addEventListener('pointerdown', onPointerDown);
-    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
-    canvas.addEventListener('pointermove', onPointerMove);
-    canvas.addEventListener('pointerup', onPointerUp);
-    canvas.addEventListener('pointercancel', onPointerUp);
+    const pinchProjection = new google.maps.OverlayView();
+    pinchProjection.onAdd = () => {};
+    pinchProjection.draw = () => {};
+    pinchProjection.onRemove = () => {};
+    pinchProjection.setMap(mainMap);
+    let pinch: { distance: number; zoom: number; anchor: google.maps.LatLng; gestureHandling: string | undefined } | null = null;
+    let mapTap: { id: number; x: number; y: number; time: number } | null = null;
+    const onMapTouchStart = (event: TouchEvent) => {
+      if (event.touches.length > 1) {
+        multiTouchActive = true;
+        mapTap = null;
+        const touchesDrop = Array.from(event.touches).some((touch) => dropElement.contains(touch.target as Node));
+        if (drop.dragging || touchesDrop) {
+          const pointerId = drop.pointerId;
+          drop.dragging = false;
+          drop.pointerId = -1;
+          drop.vx = 0;
+          drop.vy = 0;
+          drop.targetX = null;
+          drop.targetY = null;
+          if (pointerId !== -1 && dropElement.hasPointerCapture(pointerId)) dropElement.releasePointerCapture(pointerId);
+          const first = event.touches[0];
+          const second = event.touches[1];
+          const rect = mainMap.getDiv().getBoundingClientRect();
+          const midpoint = new google.maps.Point((first.clientX + second.clientX) / 2 - rect.left, (first.clientY + second.clientY) / 2 - rect.top);
+          const anchor = pinchProjection.getProjection()?.fromContainerPixelToLatLng(midpoint);
+          const zoom = mainMap.getZoom();
+          const distance = Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
+          if (anchor && zoom !== undefined && distance > 0) {
+            pinch = { distance, zoom, anchor, gestureHandling: mainMap.get('gestureHandling') as string | undefined };
+            mainMap.setOptions({ gestureHandling: 'none' });
+          }
+        }
+        return;
+      }
+      if (event.touches.length !== 1 || !mainMap.getDiv().contains(event.target as Node)) {
+        mapTap = null;
+        return;
+      }
+      const target = event.target as Element;
+      if (target.closest('button, a, input, select, textarea, [role="button"]')) return;
+      const touch = event.touches[0];
+      mapTap = { id: touch.identifier, x: touch.clientX, y: touch.clientY, time: performance.now() };
+    };
+    const onMapTouchMove = (event: TouchEvent) => {
+      if (!mapTap) return;
+      const touch = Array.from(event.touches).find((item) => item.identifier === mapTap?.id);
+      if (event.touches.length !== 1 || !touch || Math.hypot(touch.clientX - mapTap.x, touch.clientY - mapTap.y) > 8) mapTap = null;
+    };
+    const onPinchMove = (event: TouchEvent) => {
+      if (!pinch || event.touches.length < 2) return;
+      if (event.cancelable) event.preventDefault();
+      const first = event.touches[0];
+      const second = event.touches[1];
+      const distance = Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY);
+      if (distance <= 0) return;
+      const minZoom = mainMap.get('minZoom') ?? 0;
+      const maxZoom = mainMap.get('maxZoom') ?? 22;
+      mainMap.setZoom(Math.max(minZoom, Math.min(maxZoom, pinch.zoom + Math.log2(distance / pinch.distance))));
+      const projection = pinchProjection.getProjection();
+      const center = mainMap.getCenter();
+      if (!projection || !center) return;
+      const anchorPoint = projection.fromLatLngToContainerPixel(pinch.anchor);
+      const centerPoint = projection.fromLatLngToContainerPixel(center);
+      if (!anchorPoint || !centerPoint) return;
+      const rect = mainMap.getDiv().getBoundingClientRect();
+      const midpointX = (first.clientX + second.clientX) / 2 - rect.left;
+      const midpointY = (first.clientY + second.clientY) / 2 - rect.top;
+      const nextCenter = projection.fromContainerPixelToLatLng(new google.maps.Point(centerPoint.x + anchorPoint.x - midpointX, centerPoint.y + anchorPoint.y - midpointY));
+      if (nextCenter) mainMap.setCenter(nextCenter);
+    };
+    const onMapTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length === 0) {
+        multiTouchActive = false;
+        if (pinch) mainMap.setOptions({ gestureHandling: pinch.gestureHandling });
+        pinch = null;
+      }
+      if (!mapTap) return;
+      const touch = Array.from(event.changedTouches).find((item) => item.identifier === mapTap?.id);
+      if (touch && event.type === 'touchend' && event.touches.length === 0 && performance.now() - mapTap.time < 250 &&
+          Math.hypot(touch.clientX - mapTap.x, touch.clientY - mapTap.y) <= 8) {
+        const rect = canvas.getBoundingClientRect();
+        drop.targetX = touch.clientX - rect.left;
+        drop.targetY = touch.clientY - rect.top;
+        onMapTap?.(drop.targetX, drop.targetY);
+      }
+      mapTap = null;
+    };
+
+    dropElement.addEventListener('pointerdown', onPointerDown);
+    dropElement.addEventListener('pointermove', onPointerMove);
+    dropElement.addEventListener('pointerup', onPointerUp);
+    dropElement.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('touchstart', onMapTouchStart, { passive: true, capture: true });
+    window.addEventListener('touchmove', onMapTouchMove, { passive: true, capture: true });
+    window.addEventListener('touchmove', onPinchMove, { passive: false, capture: true });
+    window.addEventListener('touchend', onMapTouchEnd, { passive: true, capture: true });
+    window.addEventListener('touchcancel', onMapTouchEnd, { passive: true, capture: true });
 
     const loop = () => {
       t += 0.032;
@@ -632,13 +689,19 @@ export default function SprytoLupaOverlay({
     return () => {
       cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('touchstart', onTouchStart);
-      canvas.removeEventListener('pointermove', onPointerMove);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('pointercancel', onPointerUp);
+      dropElement.removeEventListener('pointerdown', onPointerDown);
+      dropElement.removeEventListener('pointermove', onPointerMove);
+      dropElement.removeEventListener('pointerup', onPointerUp);
+      dropElement.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('touchstart', onMapTouchStart, true);
+      window.removeEventListener('touchmove', onMapTouchMove, true);
+      window.removeEventListener('touchmove', onPinchMove, true);
+      window.removeEventListener('touchend', onMapTouchEnd, true);
+      window.removeEventListener('touchcancel', onMapTouchEnd, true);
+      if (pinch) mainMap.setOptions({ gestureHandling: pinch.gestureHandling });
+      pinchProjection.setMap(null);
     };
-  }, [onMapTap, onPointActivate, points]);
+  }, [mainMap, onMapTap, onPointActivate]);
 
   const pillStyle: React.CSSProperties = {
     pointerEvents: 'auto',
@@ -699,7 +762,7 @@ export default function SprytoLupaOverlay({
           top: 0,
           zIndex: 0,
           visibility: 'hidden',
-          pointerEvents: 'none',
+          pointerEvents: 'auto',
           userSelect: 'none',
           WebkitUserSelect: 'none',
           WebkitTouchCallout: 'none',
@@ -743,7 +806,7 @@ export default function SprytoLupaOverlay({
       <canvas
         ref={canvasRef}
         onContextMenu={(e) => e.preventDefault()}
-        style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'auto', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' }}
+        style={{ position: 'relative', zIndex: 1, width: '100%', height: '100%', pointerEvents: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' }}
       />
 
       {/* Górny pasek intencji + ΣA */}
