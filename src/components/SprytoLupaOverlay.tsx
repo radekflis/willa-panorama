@@ -26,6 +26,12 @@ interface SprytoLupaOverlayProps {
   onMapTap?: (x: number, y: number) => void;
 }
 
+interface XrayResult {
+  baseCrossIndex: number;
+  totalLayersHit: number;
+  layers: { source_name: string; data_vintage: string | null }[];
+}
+
 const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p1', label: 'Działka 142/4 · 1.2 ha', category: 'dzialki', x: W * 0.28, y: H * 0.34, actionType: 'layer' },
   { id: 'p2', label: 'BESS 200 MW · GPZ', category: 'energia', x: W * 0.68, y: H * 0.38, actionType: 'layer' },
@@ -67,7 +73,7 @@ export default function SprytoLupaOverlay({
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
   const [simLight, setSimLight] = useState(false);
-  const [sigmaDisplay, setSigmaDisplay] = useState('0.00');
+  const [xrayResult, setXrayResult] = useState<XrayResult | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const intentRef = useRef(intent);
@@ -131,6 +137,8 @@ export default function SprytoLupaOverlay({
     let y = window.innerHeight / 2;
     let size = 0;
     let lastView: { lng: number; lat: number; zoom: number; bearing: number; pitch: number } | null = null;
+    let xrayTimer: ReturnType<typeof setTimeout> | undefined;
+    let xrayController: AbortController | undefined;
 
     const synchronize = () => {
       const projection = projectionOverlay.getProjection();
@@ -150,6 +158,37 @@ export default function SprytoLupaOverlay({
       };
       if (lastView && lastView.lng === view.lng && lastView.lat === view.lat &&
           lastView.zoom === view.zoom && lastView.bearing === view.bearing && lastView.pitch === view.pitch) return;
+      if (!lastView || lastView.lng !== view.lng || lastView.lat !== view.lat || lastView.zoom !== view.zoom) {
+        clearTimeout(xrayTimer);
+        xrayController?.abort();
+        xrayController = undefined;
+        setXrayResult(null);
+        xrayTimer = setTimeout(async () => {
+          const controller = new AbortController();
+          xrayController = controller;
+          try {
+            const response = await fetch('/api/sprytolupa/xray', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                lng: view.lng,
+                lat: view.lat,
+                radiusM: Math.round(Math.max(500, Math.min(50000, 400000 / Math.pow(2, view.zoom)))),
+              }),
+              signal: controller.signal,
+            });
+            if (!response.ok) return;
+            const result = await response.json();
+            if (!controller.signal.aborted && result.postgisConnected &&
+                typeof result.data?.baseCrossIndex === 'number' && Number.isFinite(result.data.baseCrossIndex) &&
+                typeof result.data?.totalLayersHit === 'number' && Array.isArray(result.data?.layers)) {
+              setXrayResult(result.data);
+            }
+          } catch {
+            if (!controller.signal.aborted) setXrayResult(null);
+          }
+        }, 600);
+      }
       lensMap.jumpTo({ center: [view.lng, view.lat], zoom: view.zoom, bearing: view.bearing, pitch: view.pitch });
       lastView = view;
       pluginHost?.onViewportChange({ lng: view.lng, lat: view.lat, zoom: view.zoom });
@@ -177,6 +216,8 @@ export default function SprytoLupaOverlay({
     ];
 
     return () => {
+      clearTimeout(xrayTimer);
+      xrayController?.abort();
       syncLensRef.current = () => {};
       listeners.forEach((listener) => listener.remove());
       projectionOverlay.setMap(null);
@@ -274,7 +315,6 @@ export default function SprytoLupaOverlay({
 
     let animId = 0;
     let t = 0;
-    let lastHudUpdate = 0;
 
     const computeSigmaA = (p: LupaPoint, dist: number, r: number) => {
       const currentIntent = intentRef.current;
@@ -480,11 +520,6 @@ export default function SprytoLupaOverlay({
           if (drop.y > H - pad) { drop.y = H - pad; drop.vy *= -0.45; }
         }
 
-        const now = performance.now();
-        if (now - lastHudUpdate > 120) {
-          lastHudUpdate = now;
-          setSigmaDisplay(bestSigma.toFixed(2));
-        }
       }
 
       ctx.clearRect(0, 0, W, H);
@@ -616,7 +651,10 @@ export default function SprytoLupaOverlay({
           visibility: 'hidden',
           pointerEvents: 'none',
           borderRadius: '50%',
-          boxShadow: '0 12px 24px rgba(0, 0, 0, 0.35)',
+          boxShadow: xrayResult && xrayResult.totalLayersHit > 0
+            ? '0 12px 24px rgba(0, 0, 0, 0.35), 0 0 12px 3px rgba(123, 173, 91, 0.38), 0 0 20px 4px rgba(208, 170, 83, 0.22)'
+            : '0 12px 24px rgba(0, 0, 0, 0.35)',
+          transition: 'box-shadow 350ms ease',
         }}
       />
       <div
@@ -687,8 +725,13 @@ export default function SprytoLupaOverlay({
           </button>
         ))}
         <span style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11, color: '#047857', marginLeft: 4 }}>
-          ΣA {sigmaDisplay}
+          ΣA {(xrayResult?.baseCrossIndex ?? 0).toFixed(2)}
         </span>
+        {xrayResult && xrayResult.totalLayersHit > 0 && xrayResult.layers[0]?.source_name && (
+          <span style={{ position: 'absolute', top: '100%', right: 12, maxWidth: '80%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: '#315f42', background: 'rgba(255,255,255,0.88)', padding: '2px 6px', borderRadius: 4 }}>
+            {xrayResult.layers[0].source_name}{xrayResult.layers[0].data_vintage ? ` · ${xrayResult.layers[0].data_vintage}` : ''}
+          </span>
+        )}
       </div>
 
       {/* Komunikat po kliknięciu punktu wewnątrz kropli */}
