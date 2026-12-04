@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import { ArrowUp } from 'lucide-react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
 import { dzialkiXray, energiaNegatyw, naturaRelief } from '@/lib/sprytolupa/plugins/corePlugins';
@@ -64,6 +63,16 @@ interface AskResult {
   suggestedCommodities: string[];
 }
 
+const nearbyMatches = (matches: AskMatch[], target: { lng: number; lat: number }, radius: number) => matches.filter((match) => {
+  const radians = Math.PI / 180;
+  const deltaLat = (match.lat - target.lat) * radians;
+  const deltaLng = (match.lng - target.lng) * radians;
+  const distance = 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(
+    Math.sin(deltaLat / 2) ** 2 + Math.cos(target.lat * radians) * Math.cos(match.lat * radians) * Math.sin(deltaLng / 2) ** 2,
+  )));
+  return distance <= radius;
+});
+
 const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p1', label: 'Działka 142/4 · 1.2 ha', category: 'dzialki', x: W * 0.28, y: H * 0.34, actionType: 'layer' },
   { id: 'p2', label: 'BESS 200 MW · GPZ', category: 'energia', x: W * 0.68, y: H * 0.38, actionType: 'layer' },
@@ -103,6 +112,9 @@ export default function SprytoLupaOverlay({
   const xrayCardRef = useRef<HTMLElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
   const centerDropRef = useRef<() => void>(() => {});
+  const forceXrayRef = useRef<() => void>(() => {});
+  const wormholeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const wormholeActiveRef = useRef(false);
   const askControllerRef = useRef<AbortController | null>(null);
   const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
@@ -117,6 +129,7 @@ export default function SprytoLupaOverlay({
   const [askBusy, setAskBusy] = useState(false);
   const [askResult, setAskResult] = useState<AskResult | null>(null);
   const [askError, setAskError] = useState<string | null>(null);
+  const [wormholePhase, setWormholePhase] = useState<'idle' | 'exit' | 'enter'>('idle');
 
   const intentRef = useRef(intent);
   const edgeModeRef = useRef(edgeMode);
@@ -129,6 +142,7 @@ export default function SprytoLupaOverlay({
   useEffect(() => { edgeModeRef.current = edgeMode; }, [edgeMode]);
   useEffect(() => { simLightRef.current = simLight; }, [simLight]);
   useEffect(() => () => askControllerRef.current?.abort(), []);
+  useEffect(() => () => { wormholeTimersRef.current.forEach(clearTimeout); }, []);
   useEffect(() => {
     if (!xrayPopoverOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
@@ -267,6 +281,10 @@ export default function SprytoLupaOverlay({
       }
       synchronize();
     };
+    forceXrayRef.current = () => {
+      lastView = null;
+      synchronize();
+    };
 
     const listeners = [
       mainMap.addListener('bounds_changed', synchronize),
@@ -280,6 +298,7 @@ export default function SprytoLupaOverlay({
       clearTimeout(xrayTimer);
       xrayController?.abort();
       syncLensRef.current = () => {};
+      forceXrayRef.current = () => {};
       listeners.forEach((listener) => listener.remove());
       projectionOverlay.setMap(null);
       pluginHostRef.current = null;
@@ -317,12 +336,12 @@ export default function SprytoLupaOverlay({
     centerDropRef.current();
   };
 
-  const searchAsk = async (query: string) => {
+  const searchAsk = async (query: string, nearby?: { lng: number; lat: number; zoom: number; previous: AskMatch[] }) => {
     if (!query.trim()) return;
     askControllerRef.current?.abort();
     const controller = new AbortController();
     askControllerRef.current = controller;
-    setAskQuery(query);
+    if (!nearby) setAskQuery(query);
     setAskBusy(true);
     setAskError(null);
     setAskResult(null);
@@ -336,13 +355,59 @@ export default function SprytoLupaOverlay({
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Wyszukiwanie jest niedostępne.');
       if (controller.signal.aborted) return;
-      setAskResult(result as AskResult);
-      if (result.matches.length > 0 && result.target) flyTo(result.target);
+      if (nearby) {
+        const lensZoom = Math.max(1, nearby.zoom - 0.5);
+        const radius = Math.round(Math.max(500, Math.min(150000, 12000000 / Math.pow(2, lensZoom))));
+        const matches = nearbyMatches([...nearby.previous, ...result.matches], nearby, radius).filter((match, index, all) =>
+          all.findIndex((item) => item.layer_slug === match.layer_slug && item.lng === match.lng && item.lat === match.lat && item.name === match.name) === index,
+        );
+        const suggestedCommodities = [...new Set(matches.flatMap((match) =>
+          (match.commodity ?? '').split(/[,;|]/).map((value) => value.trim()).filter(Boolean),
+        ))];
+        setAskResult({ ...result, matches, suggestedCommodities });
+      } else {
+        setAskResult(result as AskResult);
+        if (result.matches.length > 0 && result.target) flyTo(result.target);
+      }
     } catch (error) {
       if (!controller.signal.aborted) setAskError(error instanceof Error ? error.message : 'Wyszukiwanie jest niedostępne.');
     } finally {
       if (!controller.signal.aborted) setAskBusy(false);
     }
+  };
+
+  const keywords: { label: string; match: AskMatch }[] = [];
+  const keywordNames = new Set<string>();
+  const addKeyword = (label: string | null, match: AskMatch) => {
+    const name = label?.trim();
+    if (!name || keywordNames.has(name.toLocaleLowerCase()) || keywords.length >= 5) return;
+    keywordNames.add(name.toLocaleLowerCase());
+    keywords.push({ label: name, match });
+  };
+  askResult?.suggestedCommodities.forEach((commodity) => {
+    const match = askResult.matches.find((item) => (item.commodity ?? '').split(/[,;|]/).some((value) => value.trim().toLocaleLowerCase() === commodity.trim().toLocaleLowerCase()));
+    if (match) addKeyword(commodity, match);
+  });
+  askResult?.matches.forEach((match) => addKeyword(match.name, match));
+
+  const startWormhole = (match: AskMatch) => {
+    if (wormholeActiveRef.current) return;
+    wormholeActiveRef.current = true;
+    setWormholePhase('exit');
+    wormholeTimersRef.current = [setTimeout(() => {
+      const target = { lng: match.lng, lat: match.lat, zoom: 10 };
+      flyTo(target);
+      forceXrayRef.current();
+      void searchAsk(match.country || askQuery, { ...target, previous: askResult?.matches ?? [match] });
+      wormholeTimersRef.current.push(setTimeout(() => {
+        setWormholePhase('enter');
+        wormholeTimersRef.current.push(setTimeout(() => {
+          setWormholePhase('idle');
+          wormholeActiveRef.current = false;
+          wormholeTimersRef.current = [];
+        }, 350));
+      }, 100));
+    }, 300)];
   };
 
   useEffect(() => {
@@ -454,6 +519,7 @@ export default function SprytoLupaOverlay({
 
     let multiTouchActive = false;
     const onPointerDown = (e: PointerEvent) => {
+      if ((e.target as Element).closest('input, button, form')) return;
       if (drop.dragging || multiTouchActive) return;
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
@@ -822,7 +888,8 @@ export default function SprytoLupaOverlay({
           boxShadow: xrayResult && xrayResult.totalLayersHit > 0
             ? '0 12px 24px rgba(0, 0, 0, 0.35), 0 0 12px 3px rgba(123, 173, 91, 0.38), 0 0 20px 4px rgba(208, 170, 83, 0.22)'
             : '0 12px 24px rgba(0, 0, 0, 0.35)',
-          transition: 'box-shadow 350ms ease',
+          opacity: wormholePhase === 'exit' ? 0 : 1,
+          transition: `box-shadow 350ms ease, opacity ${wormholePhase === 'exit' ? 300 : 350}ms ease-in-out`,
         }}
       />
       <div
@@ -842,11 +909,9 @@ export default function SprytoLupaOverlay({
           border: 0,
           borderRadius: '50%',
           overflow: 'hidden',
-          backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-          WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-          boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)',
         }}
       >
+        <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', overflow: 'hidden', backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)', WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)', boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)', transform: wormholePhase === 'exit' ? 'scale(0.05) rotate(540deg)' : 'scale(1) rotate(0deg)', opacity: wormholePhase === 'exit' ? 0 : 1, transition: wormholePhase === 'idle' ? 'none' : `transform ${wormholePhase === 'exit' ? 300 : 350}ms ease-in-out, opacity ${wormholePhase === 'exit' ? 300 : 350}ms ease-in-out` }}>
         <div ref={dropInnerRef} style={{ position: 'absolute', inset: 0 }}>
           <div
             ref={lensContainerRef}
@@ -873,6 +938,17 @@ export default function SprytoLupaOverlay({
               background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)',
             }}
           />
+          <div style={{ position: 'absolute', inset: '18% 14%', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 2, fontFamily: 'system-ui, sans-serif', pointerEvents: 'none' }}>
+            <form onSubmit={(event) => { event.preventDefault(); void searchAsk(askQuery); }} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} style={{ position: 'relative', width: '100%', pointerEvents: 'auto', touchAction: 'manipulation' }}>
+              {!askQuery && !askFocused && <div aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', gap: 3, pointerEvents: 'none', color: 'rgba(255,255,255,0.8)', fontSize: 10, textShadow: '0 1px 3px #000', whiteSpace: 'nowrap' }}><span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span> Zapytaj...</div>}
+              <input aria-label="Zapytaj lupę" value={askQuery} onChange={(event) => setAskQuery(event.target.value)} onFocus={() => setAskFocused(true)} onBlur={() => setAskFocused(false)} maxLength={200} style={{ boxSizing: 'border-box', width: '100%', minWidth: 0, height: 18, padding: 0, border: 0, outline: 0, background: 'transparent', color: '#fff', textShadow: '0 1px 3px #000', fontSize: 16, userSelect: 'text', WebkitUserSelect: 'text', pointerEvents: 'auto' }} />
+            </form>
+            {keywords.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
+              {keywords.map(({ label, match }) => <button key={label.toLocaleLowerCase()} type="button" title={label} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onClick={() => startWormhole(match)} style={{ minWidth: 0, height: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: '1px solid rgba(255, 110, 125, 0.45)', borderRadius: 3, padding: '0 3px', background: 'rgba(155, 17, 30, 0.72)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)', color: '#fff', textShadow: '0 1px 2px #3d0007', fontSize: 9, lineHeight: '10px', cursor: 'pointer', touchAction: 'manipulation' }}>{label}</button>)}
+            </div>}
+            {(askBusy || askError || (askResult && !askResult.matches.length)) && <div role="status" style={{ color: '#fff', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000', overflow: 'hidden', maxHeight: 22 }}>{askBusy ? 'Szukam...' : askError ?? 'Brak trafień'}</div>}
+          </div>
+        </div>
         </div>
       </div>
       <canvas
@@ -957,46 +1033,6 @@ export default function SprytoLupaOverlay({
           {statusMsg}
         </div>
       )}
-
-      <div
-        onPointerDown={(event) => event.stopPropagation()}
-        onTouchStart={(event) => event.stopPropagation()}
-        style={{ position: 'fixed', bottom: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 50, pointerEvents: 'auto', width: 'min(448px, calc(100vw - 24px))', touchAction: 'manipulation' }}
-      >
-        {(askResult || askError || askBusy) && (
-          <div aria-live="polite" style={{ marginBottom: 8, padding: '10px 12px', borderRadius: 8, background: 'rgba(20, 32, 29, 0.94)', color: '#f5f8f6', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', boxShadow: '0 8px 24px rgba(0,0,0,0.2)', fontFamily: 'system-ui, sans-serif', fontSize: 12 }}>
-            <div>{askBusy ? 'Szukam…' : askError ?? (askResult?.matches.length ? askResult.summary : 'Brak trafień w bazie — spróbuj np. Mauretania')}</div>
-            {askResult && askResult.matches.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8, maxHeight: 140, overflowY: 'auto', touchAction: 'pan-y' }}>
-                {askResult.matches.map((match, index) => (
-                  <button key={`${match.layer_slug}-${match.lng}-${match.lat}-${index}`} type="button" onClick={() => flyTo({ lng: match.lng, lat: match.lat, zoom: 10 })} style={{ maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: '1px solid rgba(201,225,211,0.35)', borderRadius: 4, padding: '5px 8px', background: 'rgba(255,255,255,0.1)', color: '#fff', fontSize: 11, cursor: 'pointer' }}>
-                    {match.name || 'Złoże bez nazwy'}
-                  </button>
-                ))}
-                {askResult.suggestedCommodities.map((commodity) => (
-                  <button key={commodity} type="button" onClick={() => void searchAsk([askResult.matches[0]?.country, commodity].filter(Boolean).join(' '))} style={{ border: '1px solid rgba(233,202,134,0.45)', borderRadius: 4, padding: '5px 8px', background: 'rgba(233,202,134,0.12)', color: '#f7dca0', fontSize: 11, cursor: 'pointer' }}>
-                    {commodity}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-        <form onSubmit={(event) => { event.preventDefault(); void searchAsk(askQuery); }} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 6px 6px 14px', borderRadius: 8, background: 'rgba(250,252,250,0.92)', border: '1px solid rgba(216,228,220,0.9)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', boxShadow: '0 6px 22px rgba(0,0,0,0.14)' }}>
-          <div style={{ flex: 1, position: 'relative', minWidth: 0 }}>
-            {!askQuery && !askFocused && (
-              <div aria-hidden="true" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', gap: 4, pointerEvents: 'none', color: '#63756b', fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                <span className="animate-pulse" style={{ color: '#285e45', fontWeight: 700 }}>|</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Zapytaj lupę: np. Mauretania, miedź…</span>
-              </div>
-            )}
-            <input aria-label="Zapytaj lupę" value={askQuery} onChange={(event) => setAskQuery(event.target.value)} onFocus={() => setAskFocused(true)} onBlur={() => setAskFocused(false)} maxLength={200} style={{ boxSizing: 'border-box', width: '100%', minWidth: 0, padding: '6px 0', border: 0, outline: 0, background: 'transparent', color: '#182b22', fontSize: 16, userSelect: 'text', WebkitUserSelect: 'text' }} />
-          </div>
-          <button type="submit" disabled={askBusy || !askQuery.trim()} aria-label="Szukaj" title="Szukaj" style={{ display: 'grid', placeItems: 'center', width: 32, height: 32, flexShrink: 0, border: 0, borderRadius: 6, background: '#285e45', color: '#fff', cursor: 'pointer', opacity: askBusy || !askQuery.trim() ? 0.5 : 1 }}>
-            <ArrowUp size={17} />
-          </button>
-        </form>
-      </div>
 
       {/* Dolny pasek sterowania */}
       <div style={{ ...pillStyle, bottom: 16 }}>
