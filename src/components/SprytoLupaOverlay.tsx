@@ -5,6 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
 import { dzialkiXray, energiaNegatyw, naturaRelief } from '@/lib/sprytolupa/plugins/corePlugins';
+import { mauritaniaMineralsPlugin } from '../../lib/sprytolupa/plugins/mauritaniaMinerals';
 
 export type IntentCategory = 'all' | 'dzialki' | 'energia' | 'natura';
 
@@ -119,7 +120,7 @@ export default function SprytoLupaOverlay({
     let pluginHost: ReturnType<typeof createPluginHost> | undefined;
     lensMap.on('error', (event) => console.error('Błąd mapy soczewki:', event.error));
     lensMap.on('load', () => {
-      pluginHost = createPluginHost(lensMap, activePlugins);
+      pluginHost = createPluginHost(lensMap, [...activePlugins, mauritaniaMineralsPlugin]);
       pluginHostRef.current = pluginHost;
       selectLensPlugin(pluginHost, intentRef.current);
       const position = lensMap.getCenter();
