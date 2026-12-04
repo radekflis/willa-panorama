@@ -32,6 +32,12 @@ interface XrayResult {
   layers: { source_name: string; data_vintage: string | null }[];
 }
 
+interface XrayRequest {
+  lng: number;
+  lat: number;
+  radiusM: number;
+}
+
 const getDefaultPoints = (W: number, H: number): LupaPoint[] => [
   { id: 'p1', label: 'Działka 142/4 · 1.2 ha', category: 'dzialki', x: W * 0.28, y: H * 0.34, actionType: 'layer' },
   { id: 'p2', label: 'BESS 200 MW · GPZ', category: 'energia', x: W * 0.68, y: H * 0.38, actionType: 'layer' },
@@ -174,7 +180,7 @@ export default function SprytoLupaOverlay({
                 lng: view.lng,
                 lat: view.lat,
                 radiusM: Math.round(Math.max(500, Math.min(50000, 400000 / Math.pow(2, view.zoom)))),
-              }),
+              } satisfies XrayRequest),
               signal: controller.signal,
             });
             if (!response.ok) return;
