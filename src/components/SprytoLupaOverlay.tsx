@@ -83,6 +83,7 @@ export default function SprytoLupaOverlay({
   const dropLightRef = useRef<HTMLDivElement | null>(null);
   const lensContainerRef = useRef<HTMLDivElement | null>(null);
   const xrayPopoverRef = useRef<HTMLDivElement | null>(null);
+  const xrayCardRef = useRef<HTMLElement | null>(null);
   const syncLensRef = useRef<(x: number, y: number, size: number) => void>(() => {});
   const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
@@ -104,7 +105,7 @@ export default function SprytoLupaOverlay({
   useEffect(() => {
     if (!xrayPopoverOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!xrayPopoverRef.current?.contains(event.target as Node)) setXrayPopoverOpen(false);
+      if (!xrayPopoverRef.current?.contains(event.target as Node) && !xrayCardRef.current?.contains(event.target as Node)) setXrayPopoverOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setXrayPopoverOpen(false);
@@ -761,16 +762,26 @@ export default function SprytoLupaOverlay({
             type="button"
             aria-expanded={xrayPopoverOpen}
             aria-controls="sprytolupa-xray-results"
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
             onClick={() => setXrayPopoverOpen((open) => !open)}
-            style={{ border: 0, padding: '4px 2px', background: 'transparent', cursor: 'pointer', fontFamily: 'ui-monospace, monospace', fontSize: 11, fontWeight: 600, color: '#047857', whiteSpace: 'nowrap' }}
+            style={{ pointerEvents: 'auto', border: 0, padding: '4px 2px', background: 'transparent', cursor: 'pointer', fontFamily: 'ui-monospace, monospace', fontSize: 11, fontWeight: 600, color: '#047857', whiteSpace: 'nowrap' }}
           >
             ΣA {(xrayResult?.baseCrossIndex ?? 0).toFixed(2)}
           </button>
+        </div>
+        {!xrayPopoverOpen && xrayResult && xrayResult.totalLayersHit > 0 && xrayResult.layers[0]?.source_name && (
+          <span style={{ position: 'absolute', top: '100%', right: 12, maxWidth: '80%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: '#315f42', background: 'rgba(255,255,255,0.88)', padding: '2px 6px', borderRadius: 4 }}>
+            {xrayResult.layers[0].source_name}{xrayResult.layers[0].data_vintage ? ` · ${xrayResult.layers[0].data_vintage}` : ''}
+          </span>
+        )}
+      </div>
           {xrayPopoverOpen && (
             <section
+              ref={xrayCardRef}
               id="sprytolupa-xray-results"
               aria-label="Wyniki Super Sumy"
-              style={{ position: 'absolute', top: 'calc(100% + 10px)', right: 0, width: 'min(300px, calc(100vw - 24px))', maxHeight: 'min(60vh, 400px)', overflowY: 'auto', boxSizing: 'border-box', padding: 14, borderRadius: 8, border: '1px solid rgba(185, 225, 203, 0.25)', background: 'rgba(9, 28, 22, 0.94)', color: '#f1f8f3', boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', fontFamily: 'system-ui, sans-serif', touchAction: 'pan-y' }}
+              style={{ position: 'fixed', top: 56, left: '50%', transform: 'translateX(-50%)', zIndex: 52, pointerEvents: 'auto', width: 'min(300px, calc(100vw - 24px))', maxHeight: 'min(60vh, 400px)', overflowY: 'auto', boxSizing: 'border-box', padding: 14, borderRadius: 8, border: '1px solid rgba(185, 225, 203, 0.25)', background: 'rgba(9, 28, 22, 0.94)', color: '#f1f8f3', boxShadow: '0 12px 30px rgba(0, 0, 0, 0.3)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', fontFamily: 'system-ui, sans-serif', touchAction: 'pan-y' }}
             >
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
                 <strong style={{ fontSize: 14 }}>Super Suma Σ!</strong>
@@ -804,13 +815,6 @@ export default function SprytoLupaOverlay({
               )}
             </section>
           )}
-        </div>
-        {!xrayPopoverOpen && xrayResult && xrayResult.totalLayersHit > 0 && xrayResult.layers[0]?.source_name && (
-          <span style={{ position: 'absolute', top: '100%', right: 12, maxWidth: '80%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10, color: '#315f42', background: 'rgba(255,255,255,0.88)', padding: '2px 6px', borderRadius: 4 }}>
-            {xrayResult.layers[0].source_name}{xrayResult.layers[0].data_vintage ? ` · ${xrayResult.layers[0].data_vintage}` : ''}
-          </span>
-        )}
-      </div>
 
       {/* Komunikat po kliknięciu punktu wewnątrz kropli */}
       {statusMsg && (
