@@ -179,7 +179,7 @@ export default function SprytoLupaOverlay({
               body: JSON.stringify({
                 lng: view.lng,
                 lat: view.lat,
-                radiusM: Math.round(Math.max(500, Math.min(50000, 400000 / Math.pow(2, view.zoom)))),
+                radiusM: Math.round(Math.max(500, Math.min(150000, 12000000 / Math.pow(2, view.zoom)))),
               } satisfies XrayRequest),
               signal: controller.signal,
             });
