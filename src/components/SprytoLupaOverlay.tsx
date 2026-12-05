@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { queryQuantumSmoke, type SmokeResponse } from '@/lib/sprytolupa/smokeClient';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
@@ -128,6 +129,7 @@ export default function SprytoLupaOverlay({
   const [askFocused, setAskFocused] = useState(false);
   const [askBusy, setAskBusy] = useState(false);
   const [askResult, setAskResult] = useState<AskResult | null>(null);
+  const [smokeResult, setSmokeResult] = useState<SmokeResponse | null>(null);
   const [askError, setAskError] = useState<string | null>(null);
   const [wormholePhase, setWormholePhase] = useState<'idle' | 'exit' | 'enter'>('idle');
 
@@ -345,16 +347,58 @@ export default function SprytoLupaOverlay({
     setAskBusy(true);
     setAskError(null);
     setAskResult(null);
+    setSmokeResult(null);
     try {
-      const response = await fetch('/api/sprytolupa/ask', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query }),
-        signal: controller.signal,
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Wyszukiwanie jest niedostępne.');
+      const bounds = mainMap.getBounds();
+      const sw = bounds?.getSouthWest();
+      const ne = bounds?.getNorthEast();
+      const bbox: [number, number, number, number] =
+        sw && ne ? [sw.lng(), sw.lat(), ne.lng(), ne.lat()] : [16.4, 50.8, 17.2, 51.3];
+
+      const [askSettled, smokeSettled] = await Promise.allSettled([
+        fetch('/api/sprytolupa/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query }),
+          signal: controller.signal,
+        }).then(async (r) => {
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.error || 'Wyszukiwanie jest niedostępne.');
+          return j as AskResult;
+        }),
+        queryQuantumSmoke(bbox, query),
+      ]);
       if (controller.signal.aborted) return;
+
+      const smoke = smokeSettled.status === 'fulfilled' ? smokeSettled.value : null;
+      if (smoke) setSmokeResult(smoke);
+
+      const smokeMatches: AskMatch[] = (smoke?.data?.features ?? []).map((feat) => ({
+        name: feat.properties.title,
+        commodity: feat.properties.source_title,
+        country: null,
+        layer_slug: feat.properties.source_id,
+        lng: feat.geometry.coordinates[0],
+        lat: feat.geometry.coordinates[1],
+      }));
+
+      const baseAsk: AskResult =
+        askSettled.status === 'fulfilled'
+          ? askSettled.value
+          : { matches: [], target: null, summary: '', suggestedCommodities: [] };
+
+      if (askSettled.status === 'rejected' && !smoke) {
+        throw askSettled.reason;
+      }
+
+      const result: AskResult = {
+        ...baseAsk,
+        matches: [...smokeMatches, ...baseAsk.matches],
+        suggestedCommodities: [
+          ...(smoke?.rubyKeywords ?? []),
+          ...baseAsk.suggestedCommodities,
+        ],
+      };
       if (nearby) {
         const lensZoom = Math.max(1, nearby.zoom - 0.5);
         const radius = Math.round(Math.max(500, Math.min(150000, 12000000 / Math.pow(2, lensZoom))));
@@ -946,6 +990,7 @@ export default function SprytoLupaOverlay({
             {keywords.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
               {keywords.map(({ label, match }) => <button key={label.toLocaleLowerCase()} type="button" title={label} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onClick={() => startWormhole(match)} style={{ minWidth: 0, height: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: '1px solid rgba(255, 110, 125, 0.45)', borderRadius: 3, padding: '0 3px', background: 'rgba(155, 17, 30, 0.72)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)', color: '#fff', textShadow: '0 1px 2px #3d0007', fontSize: 9, lineHeight: '10px', cursor: 'pointer', touchAction: 'manipulation' }}>{label}</button>)}
             </div>}
+            {smokeResult && smokeResult.live_super_sum > 0 && !askBusy && <div style={{ color: 'rgba(255,255,255,0.85)', fontSize: 8, lineHeight: 1, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }}>Σ! {smokeResult.live_super_sum} · {smokeResult.responding_sources_count} źr.</div>}
             {(askBusy || askError || (askResult && !askResult.matches.length)) && <div role="status" style={{ color: '#fff', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000', overflow: 'hidden', maxHeight: 22 }}>{askBusy ? 'Szukam...' : askError ?? 'Brak trafień'}</div>}
           </div>
         </div>
