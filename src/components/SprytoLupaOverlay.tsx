@@ -130,6 +130,7 @@ export default function SprytoLupaOverlay({
   const [askBusy, setAskBusy] = useState(false);
   const [askResult, setAskResult] = useState<AskResult | null>(null);
   const [smokeResult, setSmokeResult] = useState<SmokeResponse | null>(null);
+  const [foilOpen, setFoilOpen] = useState(false);
   const [askError, setAskError] = useState<string | null>(null);
   const [wormholePhase, setWormholePhase] = useState<'idle' | 'exit' | 'enter'>('idle');
 
@@ -349,29 +350,35 @@ export default function SprytoLupaOverlay({
     setAskResult(null);
     setSmokeResult(null);
     try {
+      const askRes = await fetch('/api/sprytolupa/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query }),
+        signal: controller.signal,
+      }).then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'Wyszukiwanie jest niedostępne.');
+        return j as AskResult;
+      }).catch(() => ({ matches: [], target: null, summary: '', suggestedCommodities: [] } as AskResult));
+
+      if (controller.signal.aborted) return;
+
       const bounds = mainMap.getBounds();
       const sw = bounds?.getSouthWest();
       const ne = bounds?.getNorthEast();
-      const bbox: [number, number, number, number] =
-        sw && ne ? [sw.lng(), sw.lat(), ne.lng(), ne.lat()] : [16.4, 50.8, 17.2, 51.3];
+      const target = askRes.target;
+      const bbox: [number, number, number, number] = target
+        ? [target.lng - 0.6, target.lat - 0.6, target.lng + 0.6, target.lat + 0.6]
+        : sw && ne
+          ? [sw.lng(), sw.lat(), ne.lng(), ne.lat()]
+          : [16.4, 50.8, 17.2, 51.3];
 
-      const [askSettled, smokeSettled] = await Promise.allSettled([
-        fetch('/api/sprytolupa/ask', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query }),
-          signal: controller.signal,
-        }).then(async (r) => {
-          const j = await r.json();
-          if (!r.ok) throw new Error(j.error || 'Wyszukiwanie jest niedostępne.');
-          return j as AskResult;
-        }),
-        queryQuantumSmoke(bbox, query),
-      ]);
+      const smoke = await queryQuantumSmoke(bbox, query).catch(() => null);
       if (controller.signal.aborted) return;
-
-      const smoke = smokeSettled.status === 'fulfilled' ? smokeSettled.value : null;
-      if (smoke) setSmokeResult(smoke);
+      if (smoke) {
+        setSmokeResult(smoke);
+        if (smoke.data.features.length > 0) setFoilOpen(true);
+      }
 
       const smokeMatches: AskMatch[] = (smoke?.data?.features ?? []).map((feat) => ({
         name: feat.properties.title,
@@ -382,21 +389,12 @@ export default function SprytoLupaOverlay({
         lat: feat.geometry.coordinates[1],
       }));
 
-      const baseAsk: AskResult =
-        askSettled.status === 'fulfilled'
-          ? askSettled.value
-          : { matches: [], target: null, summary: '', suggestedCommodities: [] };
-
-      if (askSettled.status === 'rejected' && !smoke) {
-        throw askSettled.reason;
-      }
-
       const result: AskResult = {
-        ...baseAsk,
-        matches: [...smokeMatches, ...baseAsk.matches],
+        ...askRes,
+        matches: [...askRes.matches, ...smokeMatches],
         suggestedCommodities: [
+          ...askRes.suggestedCommodities,
           ...(smoke?.rubyKeywords ?? []),
-          ...baseAsk.suggestedCommodities,
         ],
       };
       if (nearby) {
@@ -990,12 +988,89 @@ export default function SprytoLupaOverlay({
             {keywords.length > 0 && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
               {keywords.map(({ label, match }) => <button key={label.toLocaleLowerCase()} type="button" title={label} onPointerDown={(event) => event.stopPropagation()} onTouchStart={(event) => event.stopPropagation()} onClick={() => startWormhole(match)} style={{ minWidth: 0, height: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', border: '1px solid rgba(255, 110, 125, 0.45)', borderRadius: 3, padding: '0 3px', background: 'rgba(155, 17, 30, 0.72)', backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)', color: '#fff', textShadow: '0 1px 2px #3d0007', fontSize: 9, lineHeight: '10px', cursor: 'pointer', touchAction: 'manipulation' }}>{label}</button>)}
             </div>}
-            {smokeResult && smokeResult.live_super_sum > 0 && !askBusy && <div style={{ color: 'rgba(255,255,255,0.85)', fontSize: 8, lineHeight: 1, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }}>Σ! {smokeResult.live_super_sum} · {smokeResult.responding_sources_count} źr.</div>}
+            {smokeResult && smokeResult.live_super_sum > 0 && !askBusy && <button type="button" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} onClick={() => setFoilOpen((v) => !v)} style={{ border: 0, padding: '1px 4px', borderRadius: 4, background: 'rgba(16, 185, 129, 0.38)', color: '#ecfdf5', fontSize: 8, lineHeight: 1.2, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap', pointerEvents: 'auto', cursor: 'pointer' }}>Σ! {smokeResult.live_super_sum} · {smokeResult.resolved_points_count} pkt {foilOpen ? '▾' : '▴'}</button>}
             {(askBusy || askError || (askResult && !askResult.matches.length)) && <div role="status" style={{ color: '#fff', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000', overflow: 'hidden', maxHeight: 22 }}>{askBusy ? 'Szukam...' : askError ?? 'Brak trafień'}</div>}
           </div>
         </div>
         </div>
       </div>
+      {foilOpen && smokeResult && smokeResult.data.features.length > 0 && (
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: '50%',
+            bottom: 62,
+            transform: 'translateX(-50%)',
+            width: 'min(92vw, 420px)',
+            maxHeight: '38vh',
+            overflowY: 'auto',
+            zIndex: 45,
+            borderRadius: 16,
+            padding: '10px 12px',
+            background: 'linear-gradient(135deg, rgba(6, 46, 36, 0.88), rgba(55, 12, 26, 0.86))',
+            border: '1px solid rgba(52, 211, 153, 0.5)',
+            boxShadow: '0 12px 32px rgba(0,0,0,0.45)',
+            backdropFilter: 'blur(14px)',
+            WebkitBackdropFilter: 'blur(14px)',
+            color: '#f8fafc',
+            fontFamily: 'system-ui, sans-serif',
+            pointerEvents: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#6ee7b7' }}>
+              Dym Kwantowy · Σ! {smokeResult.live_super_sum} ({smokeResult.resolved_points_count} pkt · {smokeResult.responding_sources_count} źr.)
+            </div>
+            <button
+              type="button"
+              onClick={() => setFoilOpen(false)}
+              style={{ border: 0, background: 'rgba(255,255,255,0.12)', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 12, cursor: 'pointer' }}
+            >
+              ✕
+            </button>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {smokeResult.data.features.slice(0, 15).map((feat, idx) => {
+              const [lng, lat] = feat.geometry.coordinates;
+              const attrs = Object.entries(feat.properties.attributes || {})
+                .filter(([, v]) => v != null && String(v).trim() !== '')
+                .slice(0, 3);
+              return (
+                <button
+                  key={`${feat.properties.source_id}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    mainMap.panTo({ lat, lng });
+                    if ((mainMap.getZoom() ?? 6) < 10) mainMap.setZoom(10);
+                  }}
+                  style={{
+                    textAlign: 'left',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    borderRadius: 10,
+                    padding: '7px 9px',
+                    background: 'rgba(255,255,255,0.07)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 600, color: '#fecdd3' }}>{feat.properties.title}</div>
+                  <div style={{ fontSize: 10, color: '#a7f3d0', marginTop: 1 }}>{feat.properties.source_title}</div>
+                  {attrs.length > 0 && (
+                    <div style={{ fontSize: 10, color: 'rgba(255,255,255,0.78)', marginTop: 3 }}>
+                      {attrs.map(([k, v]) => `${k}: ${String(v).slice(0, 40)}`).join(' · ')}
+                    </div>
+                  )}
+                  {feat.properties.audio_url && (
+                    <audio controls src={feat.properties.audio_url} style={{ width: '100%', height: 26, marginTop: 5 }} onClick={(e) => e.stopPropagation()} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <canvas
         ref={canvasRef}
         onContextMenu={(e) => e.preventDefault()}
