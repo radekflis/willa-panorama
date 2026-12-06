@@ -5,12 +5,61 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { queryQuantumSmoke, type SmokeResponse, type SmokeFeature } from '@/lib/sprytolupa/smokeClient';
 
+interface GeoTarget {
+  lon: number;
+  lat: number;
+  bbox: [number, number, number, number];
+  label: string;
+}
+
+async function geocodePlace(rawQuery: string): Promise<GeoTarget | null> {
+  const words = rawQuery.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return null;
+
+  const candidates = [
+    rawQuery.trim(),
+    words.slice(0, 2).join(' '),
+    words[0]
+  ].filter((v, i, arr) => v.length >= 2 && arr.indexOf(v) === i);
+
+  for (const q of candidates) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`,
+        { headers: { Accept: 'application/json' } }
+      );
+      if (!res.ok) continue;
+      const items = await res.json();
+      const hit = items?.[0];
+      if (!hit) continue;
+
+      const lat = Number(hit.lat);
+      const lon = Number(hit.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+
+      const span = 0.9;
+      return {
+        lon,
+        lat,
+        bbox: [lon - span, lat - span, lon + span, lat + span],
+        label: String(hit.display_name || q).split(',')[0]
+      };
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
 export default function SprytoLupa3DMap() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
 
-  const [query, setQuery] = useState('geology');
+  const [query, setQuery] = useState('');
+  const [focused, setFocused] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [statusText, setStatusText] = useState<string | null>(null);
+  const [errorText, setErrorText] = useState<string | null>(null);
   const [smoke, setSmoke] = useState<SmokeResponse | null>(null);
   const [selected, setSelected] = useState<SmokeFeature | null>(null);
   const [pitch3D, setPitch3D] = useState(true);
@@ -21,9 +70,9 @@ export default function SprytoLupa3DMap() {
     const map = new maplibregl.Map({
       container: containerRef.current,
       center: [16.8, 51.05],
-      zoom: 9.5,
-      pitch: 55,
-      bearing: -15,
+      zoom: 8.5,
+      pitch: 56,
+      bearing: -12,
       style: {
         version: 8,
         sources: {
@@ -65,7 +114,7 @@ export default function SprytoLupa3DMap() {
       try {
         map.setProjection({ type: 'globe' });
       } catch {
-        // fallback do mercatora w starszych WebGL
+        // fallback
       }
 
       map.addSource('quantum-foil', {
@@ -88,7 +137,7 @@ export default function SprytoLupa3DMap() {
           ],
           'fill-extrusion-height': ['get', 'height'],
           'fill-extrusion-base': 0,
-          'fill-extrusion-opacity': 0.34
+          'fill-extrusion-opacity': 0.38
         }
       });
 
@@ -98,8 +147,8 @@ export default function SprytoLupa3DMap() {
         source: 'quantum-foil',
         paint: {
           'line-color': '#6ee7b7',
-          'line-width': 2.2,
-          'line-opacity': 0.9
+          'line-width': 2.5,
+          'line-opacity': 0.95
         }
       });
 
@@ -113,9 +162,9 @@ export default function SprytoLupa3DMap() {
         type: 'circle',
         source: 'quantum-points',
         paint: {
-          'circle-radius': 13,
+          'circle-radius': 15,
           'circle-color': '#e11d48',
-          'circle-opacity': 0.3,
+          'circle-opacity': 0.34,
           'circle-blur': 0.6
         }
       });
@@ -125,7 +174,7 @@ export default function SprytoLupa3DMap() {
         type: 'circle',
         source: 'quantum-points',
         paint: {
-          'circle-radius': 6,
+          'circle-radius': 6.5,
           'circle-color': '#fecdd3',
           'circle-stroke-width': 2,
           'circle-stroke-color': '#9f1239'
@@ -179,25 +228,39 @@ export default function SprytoLupa3DMap() {
   const runScan = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !query.trim()) return;
 
     setBusy(true);
     setSelected(null);
-    try {
-      const b = map.getBounds();
-      const bbox: [number, number, number, number] = [
-        b.getWest(),
-        b.getSouth(),
-        b.getEast(),
-        b.getNorth()
-      ];
+    setErrorText(null);
+    setStatusText('Namierzam cel...');
 
+    try {
+      const geo = await geocodePlace(query);
+      let bbox: [number, number, number, number];
+
+      if (geo) {
+        setStatusText(`Wormhole → ${geo.label}`);
+        map.flyTo({
+          center: [geo.lon, geo.lat],
+          zoom: 7.5,
+          pitch: pitch3D ? 58 : 0,
+          duration: 2000,
+          essential: true
+        });
+        bbox = geo.bbox;
+      } else {
+        const b = map.getBounds();
+        bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+      }
+
+      setStatusText('Dym Kwantowy...');
       const res = await queryQuantumSmoke(bbox, query);
       setSmoke(res);
+      setStatusText(null);
 
-      // Kolorowa folia 3D rozpięta nad centralnym obszarem badania
-      const dx = (bbox[2] - bbox[0]) * 0.28;
-      const dy = (bbox[3] - bbox[1]) * 0.28;
+      const dx = (bbox[2] - bbox[0]) * 0.34;
+      const dy = (bbox[3] - bbox[1]) * 0.34;
       const cx = (bbox[0] + bbox[2]) / 2;
       const cy = (bbox[1] + bbox[3]) / 2;
 
@@ -207,8 +270,8 @@ export default function SprytoLupa3DMap() {
           {
             type: 'Feature',
             properties: {
-              pressure: Math.min(1, res.live_super_sum / 1.2),
-              height: Math.max(120, Math.min(2400, Math.round(res.live_super_sum * 900)))
+              pressure: Math.min(1, Math.max(0.15, res.live_super_sum / 1.2)),
+              height: Math.max(180, Math.min(3500, Math.round((res.live_super_sum || 0.3) * 1400)))
             },
             geometry: {
               type: 'Polygon',
@@ -229,9 +292,28 @@ export default function SprytoLupa3DMap() {
 
       const ptsSource = map.getSource('quantum-points') as maplibregl.GeoJSONSource | undefined;
       ptsSource?.setData(res.data as unknown as GeoJSON.FeatureCollection);
+
+      if (res.data.features.length === 0) {
+        setErrorText('Brak punktów w tym wycinku Oceanu (folia pokazuje obszar skanu).');
+      }
+    } catch (err) {
+      setStatusText(null);
+      setErrorText(err instanceof Error ? err.message : 'Błąd połączenia z /api/sprytolupa/smoke');
     } finally {
       setBusy(false);
     }
+  };
+
+  const focusKeyword = (kw: string) => {
+    const map = mapRef.current;
+    if (!map || !smoke) return;
+    const feat = smoke.data.features.find((f) =>
+      `${f.properties.title} ${f.properties.source_title}`.toLowerCase().includes(kw.toLowerCase())
+    );
+    if (!feat) return;
+    const [lon, lat] = feat.geometry.coordinates;
+    map.flyTo({ center: [lon, lat], zoom: 11, pitch: pitch3D ? 60 : 0, duration: 1400 });
+    setSelected(feat);
   };
 
   const toggle3D = () => {
@@ -246,90 +328,169 @@ export default function SprytoLupa3DMap() {
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#020617' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-      <form
-        onSubmit={runScan}
+      {/* Centralna zielona lupa SprytoLupa */}
+      <div
+        style={{
+          position: 'fixed',
+          top: '50%',
+          left: '50%',
+          transform: 'translate(-50%, -50%)',
+          width: 176,
+          height: 176,
+          borderRadius: '50%',
+          zIndex: 20,
+          pointerEvents: 'none',
+          background:
+            'radial-gradient(circle at 32% 28%, rgba(167, 243, 208, 0.34), rgba(16, 185, 129, 0.22) 55%, rgba(6, 78, 59, 0.52) 100%)',
+          border: '2px solid rgba(110, 231, 183, 0.72)',
+          boxShadow:
+            '0 0 32px rgba(16, 185, 129, 0.38), inset 0 0 22px rgba(255, 255, 255, 0.2)',
+          backdropFilter: 'blur(3px)',
+          WebkitBackdropFilter: 'blur(3px)',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: '18px 16px',
+          boxSizing: 'border-box',
+          fontFamily: 'system-ui, sans-serif'
+        }}
+      >
+        <form
+          onSubmit={runScan}
+          style={{ position: 'relative', width: '100%', pointerEvents: 'auto' }}
+        >
+          {!query && !focused && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                pointerEvents: 'none',
+                color: 'rgba(255,255,255,0.88)',
+                fontSize: 12,
+                textShadow: '0 1px 3px #000'
+              }}
+            >
+              <span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span>
+              <span>Zapytaj...</span>
+            </div>
+          )}
+          <input
+            aria-label="Zapytaj SprytoLupę"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            style={{
+              width: '100%',
+              background: 'transparent',
+              border: 0,
+              outline: 0,
+              textAlign: 'center',
+              color: '#fff',
+              fontSize: 16,
+              fontWeight: 600,
+              textShadow: '0 1px 4px #000'
+            }}
+          />
+        </form>
+
+        {smoke && smoke.rubyKeywords.length > 0 && !busy && (
+          <div
+            style={{
+              marginTop: 6,
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'center',
+              gap: 3,
+              pointerEvents: 'auto'
+            }}
+          >
+            {smoke.rubyKeywords.slice(0, 5).map((kw) => (
+              <button
+                key={kw}
+                type="button"
+                onClick={() => focusKeyword(kw)}
+                style={{
+                  border: '1px solid rgba(255, 110, 125, 0.6)',
+                  borderRadius: 4,
+                  padding: '1px 5px',
+                  background: 'rgba(155, 17, 30, 0.78)',
+                  color: '#fff',
+                  fontSize: 9,
+                  maxWidth: 72,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer'
+                }}
+              >
+                {kw}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(busy || statusText) && (
+          <div style={{ marginTop: 6, fontSize: 10, color: '#a7f3d0', textShadow: '0 1px 3px #000' }}>
+            {statusText || 'Skanuję...'}
+          </div>
+        )}
+
+        {smoke && !busy && (
+          <div style={{ marginTop: 5, fontSize: 9, color: '#ecfdf5', textShadow: '0 1px 2px #000' }}>
+            Σ! {smoke.live_super_sum} · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
+          </div>
+        )}
+      </div>
+
+      {/* Przycisk 3D / 2D w lewym górnym rogu */}
+      <button
+        type="button"
+        onClick={toggle3D}
         style={{
           position: 'fixed',
           top: 16,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 20,
-          display: 'flex',
-          gap: 8,
-          alignItems: 'center',
-          padding: '8px 12px',
+          left: 16,
+          zIndex: 25,
+          border: '1px solid rgba(110, 231, 183, 0.5)',
           borderRadius: 999,
-          background: 'rgba(6, 46, 36, 0.85)',
-          border: '1px solid rgba(52, 211, 153, 0.5)',
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-          boxShadow: '0 8px 28px rgba(0,0,0,0.45)',
-          maxWidth: '94vw'
+          padding: '6px 12px',
+          background: 'rgba(6, 46, 36, 0.82)',
+          color: '#ecfdf5',
+          fontSize: 12,
+          fontWeight: 700,
+          cursor: 'pointer'
         }}
       >
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Intencja (np. geology, copper, water)..."
-          style={{
-            background: 'transparent',
-            border: 0,
-            outline: 0,
-            color: '#fff',
-            fontSize: 15,
-            width: 220
-          }}
-        />
-        <button
-          type="submit"
-          disabled={busy}
-          style={{
-            border: 0,
-            borderRadius: 999,
-            padding: '6px 14px',
-            background: '#10b981',
-            color: '#022c22',
-            fontWeight: 700,
-            fontSize: 13,
-            cursor: 'pointer'
-          }}
-        >
-          {busy ? 'Skanuję...' : 'Kolaps 3D'}
-        </button>
-        <button
-          type="button"
-          onClick={toggle3D}
-          style={{
-            border: '1px solid rgba(255,255,255,0.25)',
-            borderRadius: 999,
-            padding: '6px 10px',
-            background: 'rgba(255,255,255,0.1)',
-            color: '#fff',
-            fontSize: 12,
-            cursor: 'pointer'
-          }}
-        >
-          {pitch3D ? '3D ON' : '2D'}
-        </button>
-      </form>
+        {pitch3D ? '3D ON' : '2D'}
+      </button>
 
-      {smoke && (
+      {errorText && (
         <div
           style={{
             position: 'fixed',
             bottom: 20,
-            left: 16,
-            zIndex: 20,
-            padding: '8px 12px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 25,
+            padding: '8px 14px',
             borderRadius: 12,
-            background: 'rgba(15, 23, 42, 0.84)',
-            border: '1px solid rgba(52, 211, 153, 0.45)',
-            color: '#ecfdf5',
+            background: 'rgba(127, 29, 29, 0.9)',
+            border: '1px solid rgba(252, 165, 165, 0.6)',
+            color: '#fff',
             fontSize: 12,
+            maxWidth: '90vw',
+            textAlign: 'center',
             fontFamily: 'system-ui, sans-serif'
           }}
         >
-          <strong>Σ! {smoke.live_super_sum}</strong> · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
+          {errorText}
         </div>
       )}
 
@@ -339,7 +500,7 @@ export default function SprytoLupa3DMap() {
             position: 'fixed',
             bottom: 20,
             right: 16,
-            zIndex: 25,
+            zIndex: 30,
             width: 'min(90vw, 340px)',
             padding: 12,
             borderRadius: 14,
