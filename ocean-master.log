@@ -1,0 +1,57 @@
+nohup: ignoring input
+=== START: MASTER OCEAN HARVESTER (GBIF + ZENODO + ARCGIS TREES) ===
+
+[FILAR 1: GBIF] Start pobierania katalogów przyrodniczych...
+
+[FILAR 2: ZENODO] Start pobierania zbiorów naukowych z geometrią...
+
+[FILAR 3: ARCGIS TREES] Wyciągam do 3000 unikalnych serwerów z bazy...
+  [ZENODO] temat="geojson" | zapisano łącznie: 0
+  [ZENODO] temat="shapefile" | zapisano łącznie: 0
+  [ZENODO] temat="geopackage" | zapisano łącznie: 0
+  [ZENODO] temat="geology" | zapisano łącznie: 0
+  [ZENODO] temat="mining" | zapisano łącznie: 0
+  [ZENODO] temat="climate" | zapisano łącznie: 0
+  [ZENODO] temat="hydrology" | zapisano łącznie: 0
+  [ZENODO] temat="biodiversity" | zapisano łącznie: 0
+  [GBIF] offset=0 | zapisano łącznie: 300
+  [ARCGIS TREES] Skanuję 3000 serwerów (równoległość: 16)...
+  [GBIF] offset=6000 | zapisano łącznie: 6300
+  [ARCGIS TREES] serwer 50/3000 | zapisano: 2034
+  [ARCGIS TREES] serwer 100/3000 | zapisano: 4611
+  [ARCGIS TREES] serwer 150/3000 | zapisano: 7051
+  [ARCGIS TREES] serwer 200/3000 | zapisano: 10413
+  [ARCGIS TREES] serwer 250/3000 | zapisano: 13563
+  [ARCGIS TREES] serwer 300/3000 | zapisano: 17379
+  [ARCGIS TREES] serwer 350/3000 | zapisano: 19911
+  [ARCGIS TREES] serwer 400/3000 | zapisano: 23657
+  [ARCGIS TREES] serwer 450/3000 | zapisano: 26548
+  [ARCGIS TREES] serwer 500/3000 | zapisano: 30404
+  [ARCGIS TREES] serwer 550/3000 | zapisano: 33384
+  [ARCGIS TREES] serwer 600/3000 | zapisano: 36033
+  [ARCGIS TREES] serwer 650/3000 | zapisano: 38504
+  [ARCGIS TREES] serwer 700/3000 | zapisano: 40719
+  [ARCGIS TREES] serwer 750/3000 | zapisano: 43386
+  [ARCGIS TREES] serwer 800/3000 | zapisano: 47479
+  [ARCGIS TREES] serwer 850/3000 | zapisano: 49650
+  [ARCGIS TREES] serwer 900/3000 | zapisano: 51941
+  [ARCGIS TREES] serwer 950/3000 | zapisano: 54164
+  [ARCGIS TREES] serwer 1000/3000 | zapisano: 56082
+  [ARCGIS TREES] serwer 1050/3000 | zapisano: 57981
+  [ARCGIS TREES] serwer 1100/3000 | zapisano: 60481
+  [ARCGIS TREES] serwer 1150/3000 | zapisano: 62928
+  [ARCGIS TREES] serwer 1200/3000 | zapisano: 67319
+  [ARCGIS TREES] serwer 1250/3000 | zapisano: 70597
+  [ARCGIS TREES] serwer 1300/3000 | zapisano: 72984
+  [ARCGIS TREES] serwer 1350/3000 | zapisano: 75699
+  [ARCGIS TREES] serwer 1400/3000 | zapisano: 78994
+  [ARCGIS TREES] serwer 1450/3000 | zapisano: 82012
+  [ARCGIS TREES] serwer 1500/3000 | zapisano: 84396
+  [ARCGIS TREES] serwer 1550/3000 | zapisano: 87841
+  [ARCGIS TREES] serwer 1600/3000 | zapisano: 90735
+  [ARCGIS TREES] serwer 1650/3000 | zapisano: 94261
+  [ARCGIS TREES] serwer 1700/3000 | zapisano: 97338
+  [GBIF] offset=42000 | zapisano łącznie: 31800
+  [ARCGIS TREES] serwer 1750/3000 | zapisano: 99995
+  [ARCGIS TREES] serwer 1800/3000 | zapisano: 102636
+  [ARCGIS TREES] serwer 1850/3000 | zapisano: 104825

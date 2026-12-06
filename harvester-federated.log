@@ -1,0 +1,27 @@
+nohup: ignoring input
+
+[ERDDAP] Pobieram katalog: NOAA CoastWatch...
+  [ERDDAP] NOAA CoastWatch -> błąd: fetch failed
+
+[ERDDAP] Pobieram katalog: NOAA Upwell...
+  [ERDDAP] NOAA Upwell -> HTTP 403
+
+[ERDDAP] Pobieram katalog: IFREMER France...
+  [ERDDAP] IFREMER France -> błąd: fetch failed
+
+[ERDDAP] Pobieram katalog: Irish Marine Inst...
+  [ERDDAP] Irish Marine Inst -> przetworzono 77 zbiorów (łącznie: 77)
+
+[CKAN] Skanuję: Data.gov (US)...
+  [CKAN] Data.gov (US) -> przetworzono 0 warstw (łącznie: 77)
+
+[CKAN] Skanuję: Open Canada...
+  [CKAN] Open Canada -> przetworzono 235 warstw (łącznie: 312)
+
+[CKAN] Skanuję: Data.gov.au...
+  [CKAN] Data.gov.au -> przetworzono 3474 warstw (łącznie: 3786)
+
+[CKAN] Skanuję: Data.gov.uk...
+  [CKAN] Data.gov.uk -> przetworzono 2058 warstw (łącznie: 5844)
+
+=== ZAKOŃCZONO FALĘ 2. Łącznie przetworzono 5844 warstw (ERDDAP + CKAN). ===

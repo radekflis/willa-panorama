@@ -1,0 +1,497 @@
+Wyciągnięto 400 unikalnych serwerów ArcGIS do głębokiego skanowania.
+[Tree] https://gis.eea.europa.eu/arcgis/rest/services: HTTP 503
+[Tree] https://gis.eea.europa.eu/arcgis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://mapy.isok.gov.pl/arcgis/rest/services: HTTP 404
+[Tree] https://mapy.isok.gov.pl/arcgis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://mrdata.usgs.gov/arcgis/rest/services: HTTP 403
+[Tree] https://mrdata.usgs.gov/arcgis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://services8.arcgis.com/sqyjs5oUzLBbRm0a/arcgis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://services5.arcgis.com/wkABPjw4mbFb4UgD/arcgis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://services.ga.gov.au/gis/rest/services: HTTP 403
+[Tree] https://services.ga.gov.au/gis/rest/services -> gotowe (łącznie zapisano: 0)
+[Tree] https://mapservices.nps.gov/arcgis/rest/services -> gotowe (łącznie zapisano: 26)
+[Tree] https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/Hosted: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/inspire: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://cbdgmapa.pgi.gov.pl/arcgis/rest/services/teren: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services/Modelled_Wet_Tiled_Extents/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 499,
+  message: 'Token Required',
+  messageCode: 'GWM_0003',
+  details: [ 'Token Required' ]
+}
+[Tree] https://cbdgmapa.pgi.gov.pl/arcgis/rest/services -> gotowe (łącznie zapisano: 38)
+[Tree] https://services9.arcgis.com/RHVPKKiFTONKtxq3/arcgis/rest/services -> gotowe (łącznie zapisano: 201)
+[Tree] https://services6.arcgis.com/clPWQMwZfdWn4MQZ/arcgis/rest/services -> gotowe (łącznie zapisano: 335)
+[Tree] https://services1.arcgis.com/VuN78wcRdq1Oj69W/arcgis/rest/services -> gotowe (łącznie zapisano: 367)
+[Tree] https://services1.arcgis.com/DADyRNMb7tdzKmmq/arcgis/rest/services -> gotowe (łącznie zapisano: 399)
+[Tree] https://services1.arcgis.com/oRKmdBXD6EbdmVgJ/arcgis/rest/services -> gotowe (łącznie zapisano: 475)
+[Tree] https://services1.arcgis.com/YuVBSS7Y1of2Qud1/arcgis/rest/services -> gotowe (łącznie zapisano: 501)
+[Tree] https://services2.arcgis.com/VqPd1Ybcc46AvijK/arcgis/rest/services -> gotowe (łącznie zapisano: 537)
+[Tree] https://services.arcgis.com/qHLhLQrcvEnxjtPr/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services.arcgis.com/qHLhLQrcvEnxjtPr/arcgis/rest/services -> gotowe (łącznie zapisano: 537)
+[Tree] https://services2.arcgis.com/iq8zYa0SRsvIFFKz/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/iq8zYa0SRsvIFFKz/arcgis/rest/services -> gotowe (łącznie zapisano: 537)
+[Tree] https://services.arcgis.com/rGKxabTU9mcXMw7k/arcgis/rest/services -> gotowe (łącznie zapisano: 611)
+[Tree] https://services1.arcgis.com/WHM6qC35aMtyAAlN/arcgis/rest/services -> gotowe (łącznie zapisano: 728)
+[Tree] https://services2.arcgis.com/eYXun6c1pgy8Qpta/arcgis/rest/services -> gotowe (łącznie zapisano: 767)
+[Tree] https://services6.arcgis.com/TsyynJZCA4uw423s/arcgis/rest/services -> gotowe (łącznie zapisano: 1028)
+[Tree] https://services5.arcgis.com/oFt0RLBVxpTM7Dv0/arcgis/rest/services -> gotowe (łącznie zapisano: 1160)
+[Tree] https://services1.arcgis.com/4TXrdeWh0RyCqPgB/arcgis/rest/services -> gotowe (łącznie zapisano: 1201)
+[Tree] https://services8.arcgis.com/rGGrs6HCnw87OFOT/arcgis/rest/services -> gotowe (łącznie zapisano: 1254)
+[Tree] https://services6.arcgis.com/gEBDQzUF4BVGW25i/arcgis/rest/services -> gotowe (łącznie zapisano: 1304)
+[Tree] https://services8.arcgis.com/sqciGhV7WvGQn4ky/arcgis/rest/services -> gotowe (łącznie zapisano: 1387)
+[Tree] https://services8.arcgis.com/2qDHoDLqu6VOlf1y/arcgis/rest/services -> gotowe (łącznie zapisano: 1521)
+[Tree] https://services6.arcgis.com/RBtoEUQ2lmN0K3GY/arcgis/rest/services -> gotowe (łącznie zapisano: 1614)
+[Tree] https://services6.arcgis.com/EHhJx7V4ByXIPvxe/arcgis/rest/services -> gotowe (łącznie zapisano: 1672)
+[Tree] https://services6.arcgis.com/lPex60y5dQg56WjP/arcgis/rest/services -> gotowe (łącznie zapisano: 1722)
+[Tree] https://services1.arcgis.com/tIBLyYZX96jUntYm/arcgis/rest/services -> gotowe (łącznie zapisano: 1748)
+[Tree] https://services5.arcgis.com/7weheFjxuNkGGiZi/arcgis/rest/services/Global_Hexagons_for_Biodiversity_and_Conservation/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 499,
+  message: 'Token Required for subscription content',
+  details: [ 'Token Required for subscription content' ]
+}
+[Tree] https://services6.arcgis.com/2yF1BNcZtu43QAOt/arcgis/rest/services -> gotowe (łącznie zapisano: 1816)
+[Tree] https://services5.arcgis.com/7weheFjxuNkGGiZi/arcgis/rest/services -> gotowe (łącznie zapisano: 1888)
+[Tree] https://services5.arcgis.com/F73IhFZbCCYUexxB/arcgis/rest/services -> gotowe (łącznie zapisano: 1963)
+[Tree] https://services.arcgis.com/fLeGjb7u4uXqeF9q/arcgis/rest/services -> gotowe (łącznie zapisano: 2045)
+[Tree] https://services6.arcgis.com/HSWu3dhzHf7nZfIa/arcgis/rest/services -> gotowe (łącznie zapisano: 2104)
+[Tree] https://services8.arcgis.com/dmR647kStmcYa6EN/arcgis/rest/services -> gotowe (łącznie zapisano: 2145)
+[Tree] https://services1.arcgis.com/2iUE8l8JKrP2tygQ/arcgis/rest/services -> gotowe (łącznie zapisano: 2218)
+[Tree] https://services3.arcgis.com/5eUtyAeI50fTMNL4/arcgis/rest/services -> gotowe (łącznie zapisano: 2445)
+[Tree] https://services3.arcgis.com/q5Jezm9AgzqyE7Q6/arcgis/rest/services -> gotowe (łącznie zapisano: 2693)
+[Tree] https://services.arcgis.com/IUHS0rm95L1JaTkq/arcgis/rest/services -> gotowe (łącznie zapisano: 2693)
+[Tree] https://services6.arcgis.com/ubm4tcTYICKBpist/arcgis/rest/services -> gotowe (łącznie zapisano: 2732)
+[Tree] https://services5.arcgis.com/Lmcs3aS4AodOs221/arcgis/rest/services -> gotowe (łącznie zapisano: 2809)
+[Tree] https://services5.arcgis.com/LU8yNTyyh8FrdvWy/arcgis/rest/services -> gotowe (łącznie zapisano: 2849)
+[Tree] https://services1.arcgis.com/Cx6nu3bxRHgwsm05/arcgis/rest/services -> gotowe (łącznie zapisano: 2893)
+[Tree] https://services6.arcgis.com/BZiPrSbS4NknjGsQ/arcgis/rest/services -> gotowe (łącznie zapisano: 2916)
+[Tree] https://services2.arcgis.com/EU4dnuTJvNAXzccv/arcgis/rest/services -> gotowe (łącznie zapisano: 2979)
+[Tree] https://services1.arcgis.com/KXsJqtRt2xEqyDWx/arcgis/rest/services -> gotowe (łącznie zapisano: 3036)
+[Tree] https://services7.arcgis.com/f4diowh62ikfhgaw/arcgis/rest/services -> gotowe (łącznie zapisano: 3124)
+[Tree] https://services7.arcgis.com/hFghr7ouahjoY5Nj/arcgis/rest/services -> gotowe (łącznie zapisano: 3126)
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/ProTrack/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/ProTrackPlusViews/FeatureServer: HTTP 503
+[Tree] https://services6.arcgis.com/Iu7Mm4WLCBob4Nnj/arcgis/rest/services -> gotowe (łącznie zapisano: 3185)
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/PTP/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/PTPViews/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/Reservations/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DDOT/Roadway_QAQC/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/Beau_Ward/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/Beautification/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/csr_closeout/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/DCRecyclingContainerTagging/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/DPW_POC_MondayStops/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/Graffiti_2017/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/HolidayTreeCollectionProgram/FeatureServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/Hvplowrtes/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/Leaf_SectionView_Join/MapServer: HTTP 503
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services/DPW/leaf_views/MapServer: HTTP 503
+[Tree] https://services1.arcgis.com/WnzC35krSYGuYov4/arcgis/rest/services -> gotowe (łącznie zapisano: 3239)
+[Tree] https://services1.arcgis.com/qAo1OsXi67t7XgmS/arcgis/rest/services -> gotowe (łącznie zapisano: 3268)
+[Tree] https://services3.arcgis.com/6ol2092uypMXqKtf/arcgis/rest/services -> gotowe (łącznie zapisano: 3281)
+[Tree] https://maps2.dcgis.dc.gov/dcgis/rest/services -> gotowe (łącznie zapisano: 3424)
+[Tree] https://services1.arcgis.com/TOwnhv9tfWbTU4uR/arcgis/rest/services -> gotowe (łącznie zapisano: 3426)
+[Tree] https://services1.arcgis.com/EhkUu6sHoRi5xjBh/arcgis/rest/services -> gotowe (łącznie zapisano: 3520)
+[Tree] https://services1.arcgis.com/9lDFdeC4JIBgML6L/arcgis/rest/services -> gotowe (łącznie zapisano: 3818)
+[Tree] https://services1.arcgis.com/ze0XBzU1FXj94DJq/arcgis/rest/services -> gotowe (łącznie zapisano: 3917)
+[Tree] https://services2.arcgis.com/H3IRkJ9O2kaV0LLE/arcgis/rest/services -> gotowe (łącznie zapisano: 3931)
+[Tree] https://services2.arcgis.com/iHoChDH9hjkdV1wM/arcgis/rest/services -> gotowe (łącznie zapisano: 3964)
+[Tree] https://services8.arcgis.com/HyNtL5e4gcEJFzaE/arcgis/rest/services -> gotowe (łącznie zapisano: 3985)
+[Tree] https://services.arcgis.com/RmCCgQtiZLDCtblq/arcgis/rest/services -> gotowe (łącznie zapisano: 4033)
+[Tree] https://services1.arcgis.com/yLrOwfrM2JTS1vH8/arcgis/rest/services -> gotowe (łącznie zapisano: 4050)
+[Tree] https://services.arcgis.com/mBg08vgayOnqC7Si/arcgis/rest/services -> gotowe (łącznie zapisano: 4175)
+[Tree] https://services.arcgis.com/ZzrwjTRez6FJiOq4/arcgis/rest/services/2009_Helo_Tracks_All/FeatureServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services.arcgis.com/ui1VEKalYDDIAi4N/arcgis/rest/services/BIP_farnosti_ekonomicka_akt/FeatureServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services7.arcgis.com/7dNA76w2ukSxDLWI/arcgis/rest/services -> gotowe (łącznie zapisano: 4243)
+[Tree] https://services1.arcgis.com/9meaaHE3uiba0zr8/arcgis/rest/services -> gotowe (łącznie zapisano: 4313)
+[Tree] https://services1.arcgis.com/GWbDzXVIBphv2Dgx/arcgis/rest/services -> gotowe (łącznie zapisano: 4355)
+[Tree] https://services2.arcgis.com/PYn6bWCjT6bhw1z3/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/PYn6bWCjT6bhw1z3/arcgis/rest/services -> gotowe (łącznie zapisano: 4355)
+[Tree] https://services2.arcgis.com/HNZrF1X1u5kCU7sL/arcgis/rest/services -> gotowe (łącznie zapisano: 4383)
+[Tree] https://services1.arcgis.com/QdZaJNLGM2LthHMp/arcgis/rest/services -> gotowe (łącznie zapisano: 4468)
+[Tree] https://services.arcgis.com/ui1VEKalYDDIAi4N/arcgis/rest/services -> gotowe (łącznie zapisano: 4635)
+[Tree] https://services6.arcgis.com/2yeMprPksqKvPko3/arcgis/rest/services -> gotowe (łącznie zapisano: 4665)
+[Tree] https://services2.arcgis.com/V2PQwgZMTFfgM0Xu/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/V2PQwgZMTFfgM0Xu/arcgis/rest/services -> gotowe (łącznie zapisano: 4665)
+[Tree] https://services.arcgis.com/ZzrwjTRez6FJiOq4/arcgis/rest/services -> gotowe (łącznie zapisano: 4720)
+[Tree] https://services1.arcgis.com/dePSdaG71BplHMCO/arcgis/rest/services -> gotowe (łącznie zapisano: 4766)
+[Tree] https://services3.arcgis.com/B1P1Yt2kkW91oZ25/arcgis/rest/services -> gotowe (łącznie zapisano: 4773)
+[Tree] https://services4.arcgis.com/QqwweGsWzDm98mss/arcgis/rest/services -> gotowe (łącznie zapisano: 4836)
+[Tree] https://services5.arcgis.com/0Zxdzkr2RDoDbXEQ/arcgis/rest/services -> gotowe (łącznie zapisano: 4915)
+[Tree] https://services.arcgis.com/dgTfTbo7vv4DUTMz/arcgis/rest/services -> gotowe (łącznie zapisano: 4956)
+[Tree] https://services8.arcgis.com/D8cfM2aN8TpEJPiG/arcgis/rest/services -> gotowe (łącznie zapisano: 4965)
+[Tree] https://services5.arcgis.com/TBEibzxOE0dzXUyc/arcgis/rest/services -> gotowe (łącznie zapisano: 5124)
+[Tree] https://services7.arcgis.com/TdKHqRkzqrTqv9xX/arcgis/rest/services -> gotowe (łącznie zapisano: 5126)
+[Tree] https://services8.arcgis.com/LsXYx2VXAekClmXx/arcgis/rest/services -> gotowe (łącznie zapisano: 5254)
+[Tree] https://services5.arcgis.com/Y8jwjGUWbRjuqpG5/arcgis/rest/services -> gotowe (łącznie zapisano: 5290)
+[Tree] https://services4.arcgis.com/SKPjSBlssW8U0uHw/arcgis/rest/services -> gotowe (łącznie zapisano: 5419)
+[Tree] https://services2.arcgis.com/BxXA8zJZUU4360ND/arcgis/rest/services -> gotowe (łącznie zapisano: 5504)
+[Tree] https://services2.arcgis.com/uxxyl33jRTSmjre5/arcgis/rest/services -> gotowe (łącznie zapisano: 5543)
+[Tree] https://services6.arcgis.com/QmEXbya2dRd48yU4/arcgis/rest/services -> gotowe (łącznie zapisano: 5590)
+[Tree] https://geoservices.zuid-holland.nl/arcgis/rest/services -> gotowe (łącznie zapisano: 5590)
+[Tree] https://services7.arcgis.com/2hYXmwteFLemN5bW/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services7.arcgis.com/2hYXmwteFLemN5bW/arcgis/rest/services -> gotowe (łącznie zapisano: 5590)
+[Tree] https://services.arcgis.com/2j08Y1PuezhQEfCz/arcgis/rest/services -> gotowe (łącznie zapisano: 5634)
+[Tree] https://services.arcgis.com/0qnXZkKDQOva53n2/arcgis/rest/services -> gotowe (łącznie zapisano: 5640)
+[Tree] https://services2.arcgis.com/XSv3KNGfmrd1txPN/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/XSv3KNGfmrd1txPN/arcgis/rest/services -> gotowe (łącznie zapisano: 5640)
+[Tree] https://services1.arcgis.com/jIRgb54Jq9V3BUeD/arcgis/rest/services -> gotowe (łącznie zapisano: 5677)
+[Tree] https://services.arcgis.com/hQ3wdpbjO3fPf612/arcgis/rest/services -> gotowe (łącznie zapisano: 5768)
+[Tree] https://services3.arcgis.com/Pn95KPPz613AKHXi/arcgis/rest/services -> gotowe (łącznie zapisano: 5791)
+[Tree] https://services.arcgis.com/afSMGVsC7QlRK1kZ/arcgis/rest/services -> gotowe (łącznie zapisano: 5888)
+[Tree] https://services1.arcgis.com/FNsEJ848HT5uDOHD/arcgis/rest/services -> gotowe (łącznie zapisano: 5923)
+[Tree] https://services6.arcgis.com/eNPJk90aMrXNOKF8/arcgis/rest/services -> gotowe (łącznie zapisano: 6037)
+[Tree] https://services1.arcgis.com/IfuVp8XpJ1OMwkV3/arcgis/rest/services -> gotowe (łącznie zapisano: 6096)
+[Tree] https://services1.arcgis.com/5NARefyPVtAeuJPU/arcgis/rest/services/BASE_MAP_CITIES/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 400,
+  message: 'Item does not exist or is inaccessible.',
+  messageCode: 'CONT_0001',
+  details: [ 'Item does not exist or is inaccessible.' ]
+}
+[Tree] https://services6.arcgis.com/Im0RNeawTIQWwsx9/arcgis/rest/services/Limites_Departamentales/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 499,
+  message: 'Token Required',
+  messageCode: 'GWM_0003',
+  details: [ 'Token Required' ]
+}
+[Tree] https://services-ap1.arcgis.com/152ojN3Ts9H3cdtl/arcgis/rest/services -> gotowe (łącznie zapisano: 6210)
+[Tree] https://topo.co.chelan.wa.us/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://topo.co.chelan.wa.us/arcgis/rest/services -> gotowe (łącznie zapisano: 6210)
+[Tree] https://services6.arcgis.com/Im0RNeawTIQWwsx9/arcgis/rest/services -> gotowe (łącznie zapisano: 6259)
+[Tree] https://services8.arcgis.com/iYv4HGRDf22wlAZ1/arcgis/rest/services -> gotowe (łącznie zapisano: 6261)
+[Tree] https://services6.arcgis.com/krSNOBBGf8rF7cNp/arcgis/rest/services -> gotowe (łącznie zapisano: 6423)
+[Tree] https://services3.arcgis.com/foAW3BZJcmE4cdAG/arcgis/rest/services -> gotowe (łącznie zapisano: 6423)
+[Tree] https://services8.arcgis.com/IXYmdkndf6VGeFte/arcgis/rest/services -> gotowe (łącznie zapisano: 6530)
+[Tree] https://services1.arcgis.com/Ezk9fcjSUkeadg6u/arcgis/rest/services -> gotowe (łącznie zapisano: 6618)
+[Tree] https://services1.arcgis.com/5NARefyPVtAeuJPU/arcgis/rest/services -> gotowe (łącznie zapisano: 6637)
+[Tree] https://services1.arcgis.com/F1v0ufATbBQScMtY/arcgis/rest/services -> gotowe (łącznie zapisano: 6654)
+[Tree] https://services8.arcgis.com/Q8I1UZUqT11eYeS1/arcgis/rest/services -> gotowe (łącznie zapisano: 6697)
+[Tree] https://services5.arcgis.com/XxjEOrgRRZ0iEKL7/arcgis/rest/services -> gotowe (łącznie zapisano: 6732)
+[Tree] https://services3.arcgis.com/4vBtB5xEEGAFktIu/arcgis/rest/services -> gotowe (łącznie zapisano: 6755)
+[Tree] https://services1.arcgis.com/m2P61lEGyIFsbZ6I/arcgis/rest/services -> gotowe (łącznie zapisano: 6786)
+[Tree] https://services7.arcgis.com/2yAm9dFr5Sk8XULx/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services7.arcgis.com/2yAm9dFr5Sk8XULx/arcgis/rest/services -> gotowe (łącznie zapisano: 6786)
+[Tree] https://services.arcgis.com/YTojcvpJ9GpgYxjF/arcgis/rest/services -> gotowe (łącznie zapisano: 6830)
+[Tree] https://services1.arcgis.com/q8sarOko6mCDwiGm/arcgis/rest/services -> gotowe (łącznie zapisano: 6934)
+[Tree] https://arc.gardentour.net/hbg-wa/rest/services -> gotowe (łącznie zapisano: 6934)
+[Tree] https://services.arcgis.com/F7DSX1DSNSiWmOqh/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services.arcgis.com/F7DSX1DSNSiWmOqh/arcgis/rest/services -> gotowe (łącznie zapisano: 6934)
+[Tree] https://services3.arcgis.com/CtppmJEKjChGFFpt/arcgis/rest/services -> gotowe (łącznie zapisano: 6939)
+[Tree] https://services5.arcgis.com/0LK9hhmdAWUP4nSa/arcgis/rest/services -> gotowe (łącznie zapisano: 6990)
+[Tree] https://services1.arcgis.com/g4FxPZmCIFuHwQ7I/arcgis/rest/services -> gotowe (łącznie zapisano: 6997)
+[Tree] https://services1.arcgis.com/d0ZCwU7eGKVeNiEE/arcgis/rest/services -> gotowe (łącznie zapisano: 7050)
+[Tree] https://services1.arcgis.com/0j6vZbECadDEXdAS/arcgis/rest/services -> gotowe (łącznie zapisano: 7110)
+[Tree] https://services5.arcgis.com/O0HjrwhVoKXT72lM/arcgis/rest/services -> gotowe (łącznie zapisano: 7169)
+[Tree] https://services9.arcgis.com/2246XZgUQUc5Eomr/arcgis/rest/services -> gotowe (łącznie zapisano: 7169)
+[Tree] https://services3.arcgis.com/808MoYvU3DSt8TWX/arcgis/rest/services -> gotowe (łącznie zapisano: 7228)
+[Tree] https://services.arcgis.com/0xnwbwUttaTjns4i/arcgis/rest/services -> gotowe (łącznie zapisano: 7316)
+[Tree] https://services1.arcgis.com/rvD4Y1nm1VbVDxJv/arcgis/rest/services -> gotowe (łącznie zapisano: 7459)
+[Tree] https://services3.arcgis.com/6OJz77YZDurMzWyT/arcgis/rest/services -> gotowe (łącznie zapisano: 7459)
+[Tree] https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services -> gotowe (łącznie zapisano: 7462)
+[Tree] https://services.arcgis.com/OjftlhRHkAABcyiF/arcgis/rest/services -> gotowe (łącznie zapisano: 7542)
+[Tree] https://services1.arcgis.com/Ggva1SWphWGX4bb8/arcgis/rest/services -> gotowe (łącznie zapisano: 7592)
+[Tree] https://services9.arcgis.com/Ooi6UVqf5oT2fIZ1/arcgis/rest/services -> gotowe (łącznie zapisano: 7622)
+[Tree] https://services1.arcgis.com/2AtcsBKgvgO5BlAP/arcgis/rest/services -> gotowe (łącznie zapisano: 7660)
+[Tree] https://services.arcgis.com/mmindpmdbSZXPVNc/arcgis/rest/services -> gotowe (łącznie zapisano: 7672)
+[Tree] https://services1.arcgis.com/x1h3avqp1HjU6Wyc/arcgis/rest/services -> gotowe (łącznie zapisano: 7673)
+[Tree] https://services.arcgis.com/Kky1VmxJleu73HxO/arcgis/rest/services -> gotowe (łącznie zapisano: 7763)
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/DHCD: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/DPS: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/DUA: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/EPSServices: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/GeocodeServicesArcMap: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/HealthConnector: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/Legislature: HTTP 502
+[Tree] https://services1.arcgis.com/4i2Ne2TbgUFXSe6g/arcgis/rest/services -> gotowe (łącznie zapisano: 8071)
+[Tree] https://services2.arcgis.com/MtnqIKHuMcAgIo2K/arcgis/rest/services -> gotowe (łącznie zapisano: 8077)
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/PublicSafety: HTTP 502
+[Tree] https://arcgisserver.digital.mass.gov/arcgisserver/rest/services -> gotowe (łącznie zapisano: 8082)
+[Tree] https://services2.arcgis.com/NTBTYY7M5BDPD7IJ/arcgis/rest/services -> gotowe (łącznie zapisano: 8185)
+[Tree] https://services1.arcgis.com/AwJV4OxDewNPk46b/arcgis/rest/services -> gotowe (łącznie zapisano: 8274)
+[Tree] https://services2.arcgis.com/kXGqZY4GIOcEYxoF/arcgis/rest/services -> gotowe (łącznie zapisano: 8557)
+[Tree] https://services7.arcgis.com/OUQwbZ6ksl00EH8C/arcgis/rest/services -> gotowe (łącznie zapisano: 8617)
+[Tree] https://services7.arcgis.com/eDQa6zDScAQTZ818/arcgis/rest/services -> gotowe (łącznie zapisano: 8672)
+[Tree] https://services1.arcgis.com/9NvE8jKNWWlDGsUJ/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services1.arcgis.com/9NvE8jKNWWlDGsUJ/arcgis/rest/services -> gotowe (łącznie zapisano: 8672)
+[Tree] https://services1.arcgis.com/EQOIfJIstOsYk5kO/arcgis/rest/services -> gotowe (łącznie zapisano: 8711)
+[Tree] https://services-eu1.arcgis.com/VlshEXuYBPsCWVgR/arcgis/rest/services -> gotowe (łącznie zapisano: 8887)
+[Tree] https://services6.arcgis.com/Sjtjj6zwMH9eAgbl/arcgis/rest/services -> gotowe (łącznie zapisano: 8933)
+[Tree] https://services.arcgis.com/9tC74aDHuml0x5Yz/arcgis/rest/services -> gotowe (łącznie zapisano: 9007)
+[Tree] https://services6.arcgis.com/YzHx8R6kJLPXmvrb/arcgis/rest/services -> gotowe (łącznie zapisano: 9127)
+[Tree] https://services9.arcgis.com/Q6wTdPdCh608iNrJ/arcgis/rest/services -> gotowe (łącznie zapisano: 9177)
+[Tree] https://services1.arcgis.com/CNPdEkvnGl65jCX8/arcgis/rest/services -> gotowe (łącznie zapisano: 9236)
+[Tree] https://services8.arcgis.com/eHThN8D8FLQAsLtG/arcgis/rest/services -> gotowe (łącznie zapisano: 9284)
+[Tree] https://services1.arcgis.com/HLC8bAygObK4fhPW/arcgis/rest/services -> gotowe (łącznie zapisano: 9329)
+[Tree] https://services8.arcgis.com/E3yHp9BpQSbAjp3u/arcgis/rest/services -> gotowe (łącznie zapisano: 9451)
+[Tree] https://services6.arcgis.com/08xa7S9LzbwUB1T5/arcgis/rest/services -> gotowe (łącznie zapisano: 9700)
+[Tree] https://services1.arcgis.com/ypdMhhEhrtBXLtQv/arcgis/rest/services -> gotowe (łącznie zapisano: 9750)
+[Tree] https://services6.arcgis.com/XusgTLrcsuwzsI9l/arcgis/rest/services -> gotowe (łącznie zapisano: 9805)
+[Tree] https://services1.arcgis.com/jJfZghspGKh8J9Jm/arcgis/rest/services -> gotowe (łącznie zapisano: 9811)
+[Tree] https://services.arcgis.com/8Pc9XBTAsYuxx9Ny/arcgis/rest/services -> gotowe (łącznie zapisano: 9822)
+[Tree] https://services3.arcgis.com/xpR2E2r2KmCE5hF3/arcgis/rest/services -> gotowe (łącznie zapisano: 9906)
+[Tree] https://services.arcgis.com/t2tplTEKxuL7eSvF/arcgis/rest/services -> gotowe (łącznie zapisano: 10001)
+[Tree] https://services2.arcgis.com/OQYBICPIMNxTZfru/arcgis/rest/services -> gotowe (łącznie zapisano: 10061)
+[Tree] https://services3.arcgis.com/hphaJMGivlnhJgVV/arcgis/rest/services -> gotowe (łącznie zapisano: 10119)
+[Tree] https://services.arcgis.com/cghC2lEIpJ2TRrs5/arcgis/rest/services -> gotowe (łącznie zapisano: 10172)
+[Tree] https://services2.arcgis.com/NlsizNmbMFiinWw4/arcgis/rest/services -> gotowe (łącznie zapisano: 10323)
+[Tree] https://gis.cstx.gov/csgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://gis.cstx.gov/csgis/rest/services -> gotowe (łącznie zapisano: 10323)
+[Tree] https://services6.arcgis.com/9DACe4o4mozvuNJW/arcgis/rest/services -> gotowe (łącznie zapisano: 10325)
+[Tree] https://services2.arcgis.com/ZqnGC2JcpqUq7RIQ/arcgis/rest/services -> gotowe (łącznie zapisano: 10325)
+[Tree] https://services1.arcgis.com/stuCU7Ai47X10WDV/arcgis/rest/services -> gotowe (łącznie zapisano: 10391)
+[Tree] https://services.arcgis.com/CHjpJeHqytL8t8op/arcgis/rest/services -> gotowe (łącznie zapisano: 10437)
+[Tree] https://services.arcgis.com/6fiE7QkLWSPMd0N5/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services.arcgis.com/6fiE7QkLWSPMd0N5/arcgis/rest/services -> gotowe (łącznie zapisano: 10437)
+[Tree] https://services2.arcgis.com/gbSgj4rkRPxvGhp6/arcgis/rest/services -> gotowe (łącznie zapisano: 10502)
+[Tree] https://services1.arcgis.com/EIbKW3Nm8RCAgP3c/arcgis/rest/services -> gotowe (łącznie zapisano: 10577)
+[Tree] https://services2.arcgis.com/G6TP4SnXQoFs2r0T/arcgis/rest/services -> gotowe (łącznie zapisano: 10637)
+[Tree] https://services8.arcgis.com/oXekpxgFrwYIjMnz/arcgis/rest/services -> gotowe (łącznie zapisano: 10715)
+[Tree] https://services7.arcgis.com/bEc9OYT5rthvccA7/arcgis/rest/services -> gotowe (łącznie zapisano: 10725)
+[Tree] https://services5.arcgis.com/5LLBvfANOw23XWBW/arcgis/rest/services -> gotowe (łącznie zapisano: 10938)
+[Tree] https://services8.arcgis.com/i2Wcn7CnL0SiMoGu/arcgis/rest/services -> gotowe (łącznie zapisano: 10991)
+[Tree] https://services.arcgis.com/qIxONdgChJ7eng3H/arcgis/rest/services -> gotowe (łącznie zapisano: 10991)
+[Tree] https://services.arcgis.com/q3mIlR87lZlZsds3/arcgis/rest/services -> gotowe (łącznie zapisano: 11062)
+[Tree] https://services1.arcgis.com/z5tlnpYHokW9isdE/arcgis/rest/services -> gotowe (łącznie zapisano: 11198)
+[Tree] https://services5.arcgis.com/s1DFLqWfkSIcXZ9O/arcgis/rest/services -> gotowe (łącznie zapisano: 11262)
+[Tree] https://services.arcgis.com/uDTUpUPbk8X8mXwl/arcgis/rest/services -> gotowe (łącznie zapisano: 11391)
+[Tree] https://services.arcgis.com/v01gqwM5QqNysAAi/arcgis/rest/services -> gotowe (łącznie zapisano: 11462)
+[Tree] https://services6.arcgis.com/qoizQNHtOUcG4soU/arcgis/rest/services -> gotowe (łącznie zapisano: 11580)
+[Tree] https://services8.arcgis.com/FHoQ7xDhjzp4ajkV/arcgis/rest/services -> gotowe (łącznie zapisano: 11605)
+[Tree] https://services3.arcgis.com/Cdxz8r11hT0MGzg1/arcgis/rest/services -> gotowe (łącznie zapisano: 11665)
+[Tree] https://services8.arcgis.com/1QUuCTzhlRE7cBGT/arcgis/rest/services -> gotowe (łącznie zapisano: 11724)
+[Tree] https://services8.arcgis.com/TrLhDuWxkcSkFAjt/arcgis/rest/services -> gotowe (łącznie zapisano: 11800)
+[Tree] https://services3.arcgis.com/DZWKUJS2BG6fAfoa/arcgis/rest/services -> gotowe (łącznie zapisano: 11800)
+[Tree] https://services.arcgis.com/hVnyNvwbpFFPDV5j/arcgis/rest/services -> gotowe (łącznie zapisano: 11857)
+[Tree] https://services1.arcgis.com/ug7Y0GY6kYE0tf0p/arcgis/rest/services -> gotowe (łącznie zapisano: 11925)
+[Tree] https://services6.arcgis.com/66misfgm8CK6kwJH/arcgis/rest/services -> gotowe (łącznie zapisano: 11985)
+[Tree] https://services5.arcgis.com/CT2Zj7xubqvzu3yJ/arcgis/rest/services -> gotowe (łącznie zapisano: 12032)
+[Tree] https://services7.arcgis.com/GKny40YX8LUCGYz6/arcgis/rest/services -> gotowe (łącznie zapisano: 12136)
+[Tree] https://services.arcgis.com/JVGQYTTiP6CrfEsw/arcgis/rest/services -> gotowe (łącznie zapisano: 12179)
+[Tree] https://services1.arcgis.com/xnOV358bj0tLwxji/arcgis/rest/services -> gotowe (łącznie zapisano: 12237)
+[Tree] https://services.arcgis.com/uckUkTlT6oa7xqum/arcgis/rest/services -> gotowe (łącznie zapisano: 12277)
+[Tree] https://services3.arcgis.com/0Va1ID99NSrNyyPX/arcgis/rest/services -> gotowe (łącznie zapisano: 12326)
+[Tree] https://services2.arcgis.com/RQcpPaCpMAXzUI5g/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/RQcpPaCpMAXzUI5g/arcgis/rest/services -> gotowe (łącznie zapisano: 12326)
+[Tree] https://services2.arcgis.com/YRDInqI2lQMNM8xP/arcgis/rest/services -> gotowe (łącznie zapisano: 12407)
+[Tree] https://services.arcgis.com/KYQI4l6C3kTBM5OU/arcgis/rest/services -> gotowe (łącznie zapisano: 12436)
+[Tree] https://services3.arcgis.com/nJbIFHiSnaX0z0hS/arcgis/rest/services -> gotowe (łącznie zapisano: 12507)
+[Tree] https://services7.arcgis.com/9c9a0Raac8NGqJN5/arcgis/rest/services -> gotowe (łącznie zapisano: 12567)
+[Tree] https://services1.arcgis.com/7iJyYTjCtKsZS1LR/arcgis/rest/services -> gotowe (łącznie zapisano: 12605)
+[Tree] https://services6.arcgis.com/Pu6Fai10JE2L2xUd/arcgis/rest/services -> gotowe (łącznie zapisano: 12713)
+[Tree] https://services3.arcgis.com/80F3R1IIjCwXUWlE/arcgis/rest/services -> gotowe (łącznie zapisano: 12722)
+[Tree] https://services.arcgis.com/5HKsn9O0J14q7coj/arcgis/rest/services -> gotowe (łącznie zapisano: 12817)
+[Tree] https://services5.arcgis.com/YFNj7IqppWGZsn5o/arcgis/rest/services -> gotowe (łącznie zapisano: 12860)
+[Tree] https://services1.arcgis.com/WwJAqA4K2ienzdKW/arcgis/rest/services -> gotowe (łącznie zapisano: 12897)
+[Tree] https://services1.arcgis.com/WFzcIILjzrAeaOlX/arcgis/rest/services -> gotowe (łącznie zapisano: 12940)
+[Tree] https://services7.arcgis.com/WSiUmUhlFx4CtMBB/arcgis/rest/services -> gotowe (łącznie zapisano: 13005)
+[Tree] https://gis.bouldercolorado.gov/ags_svr2/rest/services: HTTP 403
+[Tree] https://gis.bouldercolorado.gov/ags_svr2/rest/services -> gotowe (łącznie zapisano: 13005)
+[Tree] https://maps.gilbertaz.gov/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://maps.gilbertaz.gov/arcgis/rest/services -> gotowe (łącznie zapisano: 13005)
+[Tree] https://services.arcgis.com/4MdqIsNzxG7xyTvf/arcgis/rest/services -> gotowe (łącznie zapisano: 13041)
+[Tree] https://services6.arcgis.com/SixcI1kCEVWQdq2M/arcgis/rest/services -> gotowe (łącznie zapisano: 13092)
+[Tree] https://services3.arcgis.com/yzjLCYJnEoqr0PvQ/arcgis/rest/services -> gotowe (łącznie zapisano: 13093)
+[Tree] https://services3.arcgis.com/3Ukh5HzAdI6WZ3KP/arcgis/rest/services -> gotowe (łącznie zapisano: 13185)
+[Tree] https://services.arcgis.com/SgB3dZDkkUxpEHxu/arcgis/rest/services -> gotowe (łącznie zapisano: 13288)
+[Tree] https://services3.arcgis.com/feieT9DHJD3rMLX7/arcgis/rest/services -> gotowe (łącznie zapisano: 13409)
+[Tree] https://services2.arcgis.com/IxVN2oUE9EYLSnPE/arcgis/rest/services -> gotowe (łącznie zapisano: 13503)
+[Tree] https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/50_Miles_from_DGO_Employee_Buildings/FeatureServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/saWmpKJIUAjyyNVc/arcgis/rest/services -> gotowe (łącznie zapisano: 13626)
+[Tree] https://services6.arcgis.com/VFCL16jxpNYJvQhh/arcgis/rest/services -> gotowe (łącznie zapisano: 13678)
+[Tree] https://services.arcgis.com/GaVfJCelmMSe6faF/arcgis/rest/services/ROW/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 499,
+  message: 'Token Required',
+  messageCode: 'GWM_0003',
+  details: [ 'Token Required' ]
+}
+[Tree] https://services7.arcgis.com/aFuqP33QtE4VibhL/arcgis/rest/services -> gotowe (łącznie zapisano: 13704)
+[Tree] https://services.arcgis.com/DN2fPfpggEPlLhP6/arcgis/rest/services -> gotowe (łącznie zapisano: 13770)
+[Tree] https://services1.arcgis.com/FNjlrOFR0aGJ71Tg/arcgis/rest/services -> gotowe (łącznie zapisano: 13825)
+[Tree] https://services.arcgis.com/GaVfJCelmMSe6faF/arcgis/rest/services -> gotowe (łącznie zapisano: 14077)
+[Tree] https://services1.arcgis.com/QHK2l9cSYhemgg5s/arcgis/rest/services -> gotowe (łącznie zapisano: 14125)
+[Tree] https://services1.arcgis.com/oS5ru2iHb8I5vlTv/arcgis/rest/services -> gotowe (łącznie zapisano: 14219)
+[Tree] https://services.arcgis.com/NummVBqZSIJKUeVR/arcgis/rest/services -> gotowe (łącznie zapisano: 14278)
+[Tree] https://services5.arcgis.com/K90UQIB09TmTjUL8/arcgis/rest/services -> gotowe (łącznie zapisano: 14367)
+[Tree] https://services3.arcgis.com/qhsX3ncCIyN9eMgm/arcgis/rest/services -> gotowe (łącznie zapisano: 14376)
+[Tree] https://services2.arcgis.com/tcv2cMrq63AgvbHF/arcgis/rest/services -> gotowe (łącznie zapisano: 14434)
+[Tree] https://services6.arcgis.com/OO2s4OoyCZkYJ6oE/arcgis/rest/services -> gotowe (łącznie zapisano: 14507)
+[Tree] https://services6.arcgis.com/nEruJBN916ytCEDm/arcgis/rest/services -> gotowe (łącznie zapisano: 14507)
+[Tree] https://services2.arcgis.com/I9cUOJUZvdGAJncI/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/I9cUOJUZvdGAJncI/arcgis/rest/services -> gotowe (łącznie zapisano: 14717)
+[Tree] https://services.arcgis.com/R0IGaIgf2sox9aCY/arcgis/rest/services -> gotowe (łącznie zapisano: 14913)
+[Tree] https://services.arcgis.com/9ecg2KpMLcsUv1Oh/arcgis/rest/services -> gotowe (łącznie zapisano: 15067)
+[Tree] https://services8.arcgis.com/u44fnYfeX9Jz2sez/arcgis/rest/services -> gotowe (łącznie zapisano: 15097)
+[Tree] https://services2.arcgis.com/rUYLHezFtXEbE5Eh/arcgis/rest/services -> gotowe (łącznie zapisano: 15141)
+[Tree] https://services5.arcgis.com/ziEoKDcukFDiV7qZ/arcgis/rest/services/Scene_viladecans_catastro_WFL1/FeatureServer: nieprawidłowa odpowiedź ArcGIS {
+  code: 499,
+  message: 'Token Required',
+  messageCode: 'GWM_0003',
+  details: [ 'Token Required' ]
+}
+[Tree] https://services.arcgis.com/3wgo1qnFL7YLB8lT/arcgis/rest/services -> gotowe (łącznie zapisano: 15187)
+[Tree] https://services5.arcgis.com/ziEoKDcukFDiV7qZ/arcgis/rest/services -> gotowe (łącznie zapisano: 15266)
+[Tree] https://services8.arcgis.com/TpaOLI1HCh5AcRQB/arcgis/rest/services -> gotowe (łącznie zapisano: 15287)
+[Tree] https://services1.arcgis.com/LsoiDXzijohT7g97/arcgis/rest/services -> gotowe (łącznie zapisano: 15340)
+[Tree] https://services7.arcgis.com/YiBXcOvdRAUMEyBT/arcgis/rest/services -> gotowe (łącznie zapisano: 15453)
+[Tree] https://services5.arcgis.com/ezxPO5nxCmKolho8/arcgis/rest/services -> gotowe (łącznie zapisano: 15748)
+[Tree] https://services6.arcgis.com/aw949CjAfHNb3OvF/arcgis/rest/services -> gotowe (łącznie zapisano: 15754)
+[Tree] https://services8.arcgis.com/ihZy0ZJt5Ea5u0dK/arcgis/rest/services -> gotowe (łącznie zapisano: 15775)
+[Tree] https://services6.arcgis.com/9QlSLDqa0P1cHLhu/arcgis/rest/services -> gotowe (łącznie zapisano: 15838)
+[Tree] https://services7.arcgis.com/zaLZMEOGUnUT78nG/arcgis/rest/services -> gotowe (łącznie zapisano: 15874)
+[Tree] https://services1.arcgis.com/tSTHzQRYhPyBxgWB/arcgis/rest/services -> gotowe (łącznie zapisano: 15927)
+[Tree] https://maps.cityoflancasterca.org/server/rest/services/PW: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://maps.cityoflancasterca.org/server/rest/services/Streets: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://maps.cityoflancasterca.org/server/rest/services/Test: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://maps.cityoflancasterca.org/server/rest/services/TylerEAM: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://maps.cityoflancasterca.org/server/rest/services -> gotowe (łącznie zapisano: 16132)
+[Tree] https://services1.arcgis.com/GOcSXpzwBHyk2nog/arcgis/rest/services -> gotowe (łącznie zapisano: 16397)
+[Tree] https://services1.arcgis.com/3Q1c8zPZkOnyhrAo/arcgis/rest/services -> gotowe (łącznie zapisano: 16680)
+[Tree] https://services6.arcgis.com/BAJNi3EgCdtQ1BCG/arcgis/rest/services -> gotowe (łącznie zapisano: 16740)
+[Tree] https://services1.arcgis.com/e5t4ywWgRBNUuDeU/arcgis/rest/services -> gotowe (łącznie zapisano: 16953)
+[Tree] https://services8.arcgis.com/ltQ4MkbGBKFcuyc0/arcgis/rest/services -> gotowe (łącznie zapisano: 17019)
+[Tree] https://services8.arcgis.com/kofsPE4nGp7oe4wd/arcgis/rest/services -> gotowe (łącznie zapisano: 17160)
+[Tree] https://services5.arcgis.com/skac7iSMKQEzxXTI/arcgis/rest/services -> gotowe (łącznie zapisano: 17161)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_EDADOS: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://services3.arcgis.com/aJTROvX2H22xsU7i/arcgis/rest/services -> gotowe (łącznie zapisano: 17234)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_PMN: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SEMPAS: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://services.arcgis.com/4x406oNViizbGo13/arcgis/rest/services -> gotowe (łącznie zapisano: 17306)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SEXEC: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gis.medicinehat.ca/cityworks/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://gis.medicinehat.ca/cityworks/rest/services -> gotowe (łącznie zapisano: 17306)
+[Tree] https://services7.arcgis.com/A2nZaL6vM03kN2Km/arcgis/rest/services -> gotowe (łącznie zapisano: 17362)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SIGEO: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SMARHS: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services/Box_Elder_Zones/FeatureServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services1.arcgis.com/99lidPhWCzftIe9K/arcgis/rest/services -> gotowe (łącznie zapisano: 17403)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SMDH: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/PTG_SMF: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://maps.penticton.ca/utility/rest/services -> gotowe (łącznie zapisano: 17403)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services/Utilities: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gis.co.sherburne.mn.us/arcgis4/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://gis.co.sherburne.mn.us/arcgis4/rest/services -> gotowe (łącznie zapisano: 17403)
+[Tree] https://sig.niteroi.rj.gov.br/server/rest/services -> gotowe (łącznie zapisano: 17498)
+[Tree] https://gis.brno.cz/ags1/rest/services/OMI/OMI_muzeum_hroby_editace_attachment/FeatureServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services.arcgis.com/aaWqU4clL4fblaWE/arcgis/rest/services -> gotowe (łącznie zapisano: 17728)
+[Tree] https://services6.arcgis.com/3VCE6mezZtwKJeIR/arcgis/rest/services -> gotowe (łącznie zapisano: 17743)
+[Tree] https://services5.arcgis.com/AeVl9UOuhIfNGJjW/arcgis/rest/services -> gotowe (łącznie zapisano: 17744)
+[Tree] https://services5.arcgis.com/bXzucXAE9PWuw5MN/arcgis/rest/services -> gotowe (łącznie zapisano: 17807)
+[Tree] https://services6.arcgis.com/z5aQiqEkQml6ZRNV/arcgis/rest/services -> gotowe (łącznie zapisano: 17826)
+[Tree] https://services8.arcgis.com/dD73nM2okbQuDi0w/arcgis/rest/services -> gotowe (łącznie zapisano: 17903)
+[Tree] https://gis.brno.cz/ags1/rest/services/OMI/OMI_muzeum_hroby_editace_attachment/MapServer: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services6.arcgis.com/03MR8HUhdfOictmm/arcgis/rest/services -> gotowe (łącznie zapisano: 17908)
+[Tree] https://gis.brno.cz/ags1/rest/services/test: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gis.brno.cz/ags1/rest/services/Utilities: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gis.brno.cz/ags1/rest/services/ZKUSEBNI: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gis.brno.cz/ags1/rest/services -> gotowe (łącznie zapisano: 17941)
+[Tree] https://services-eu1.arcgis.com/4ynYRSxz2Kq1pSRH/arcgis/rest/services -> gotowe (łącznie zapisano: 17960)
+[Tree] https://services.arcgis.com/ugDCplrXfLwUagNg/arcgis/rest/services -> gotowe (łącznie zapisano: 17971)
+[Tree] https://services1.arcgis.com/PsDtSYIjNsyfjwcX/arcgis/rest/services -> gotowe (łącznie zapisano: 18121)
+[Tree] https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/C8EMgrsFcRFL6LrL/arcgis/rest/services -> gotowe (łącznie zapisano: 18121)
+[Tree] https://services1.arcgis.com/8V9ShUQ1DGYVLtOg/arcgis/rest/services -> gotowe (łącznie zapisano: 18201)
+[Tree] https://services6.arcgis.com/RPi6Zkmj9itgW1WR/arcgis/rest/services -> gotowe (łącznie zapisano: 18243)
+[Tree] https://services1.arcgis.com/ZMQyarkhNAnn8lip/arcgis/rest/services -> gotowe (łącznie zapisano: 18249)
+[Tree] https://services2.arcgis.com/SVnNnnnEsrRaTmxy/arcgis/rest/services -> gotowe (łącznie zapisano: 18252)
+[Tree] https://services8.arcgis.com/OQPRCxZXJewOd2xW/arcgis/rest/services -> gotowe (łącznie zapisano: 18252)
+[Tree] https://services.arcgis.com/YseQBnl2jq0lrUV5/arcgis/rest/services -> gotowe (łącznie zapisano: 18316)
+[Tree] https://services3.arcgis.com/Fl5sQFvYY7w7mPQj/arcgis/rest/services -> gotowe (łącznie zapisano: 18339)
+[Tree] https://services6.arcgis.com/G8JFnqCHKQ9vb8YW/arcgis/rest/services -> gotowe (łącznie zapisano: 18387)
+[Tree] https://services2.arcgis.com/EEtiX55QzkHKYQKY/arcgis/rest/services -> gotowe (łącznie zapisano: 18558)
+[Tree] https://gisagocss.state.mi.us/arcgis/rest/services -> gotowe (łącznie zapisano: 18647)
+[Tree] https://arcgis.tampagov.net/arcgis/rest/services: HTTP 403
+[Tree] https://arcgis.tampagov.net/arcgis/rest/services -> gotowe (łącznie zapisano: 18647)
+[Tree] https://services8.arcgis.com/Usi0jGQwMmBUpFjr/arcgis/rest/services -> gotowe (łącznie zapisano: 18664)
+[Tree] https://services1.arcgis.com/n4yPwebTjJCmXB6W/arcgis/rest/services -> gotowe (łącznie zapisano: 18675)
+[Tree] https://services8.arcgis.com/cMkIqR3fcHFKuCWg/arcgis/rest/services -> gotowe (łącznie zapisano: 18675)
+[Tree] https://gis.arapahoegov.com/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://gis.arapahoegov.com/arcgis/rest/services -> gotowe (łącznie zapisano: 18775)
+[Tree] https://services1.arcgis.com/HmwnYiJTBZ4UkySc/arcgis/rest/services -> gotowe (łącznie zapisano: 18869)
+[Tree] https://services6.arcgis.com/56eqCzQ5SZhBaDST/arcgis/rest/services -> gotowe (łącznie zapisano: 18869)
+[Tree] https://services.arcgis.com/04HiymDgLlsbhaV4/arcgis/rest/services -> gotowe (łącznie zapisano: 18932)
+[Tree] https://mycity2.houstontx.gov/gisweb01/rest/services -> gotowe (łącznie zapisano: 18957)
+[Tree] https://services1.arcgis.com/jh7pbmmfSzUSNziy/arcgis/rest/services -> gotowe (łącznie zapisano: 18991)
+[Tree] https://utility.arcgis.com/usrsvcs/servers/621b088a06a84f16b412e25b8d127804/rest/services: błąd pobierania SyntaxError: Unexpected end of JSON input
+    at JSON.parse (<anonymous>)
+    at parseJSONFromBytes (node:internal/deps/undici/undici:4432:19)
+    at successSteps (node:internal/deps/undici/undici:7087:27)
+    at readAllBytes (node:internal/deps/undici/undici:6004:13)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+[Tree] https://utility.arcgis.com/usrsvcs/servers/621b088a06a84f16b412e25b8d127804/rest/services -> gotowe (łącznie zapisano: 18991)
+[Tree] https://services7.arcgis.com/JZAiBX31mFMO7mKH/arcgis/rest/services -> gotowe (łącznie zapisano: 19003)
+[Tree] https://services.arcgis.com/yTEEqoBYcEqmcbXx/arcgis/rest/services -> gotowe (łącznie zapisano: 19062)
+[Tree] https://services1.arcgis.com/1bVJI0le4rUPSVhl/arcgis/rest/services -> gotowe (łącznie zapisano: 19076)
+[Tree] https://services5.arcgis.com/MFwjjnaTnj9B3bil/arcgis/rest/services -> gotowe (łącznie zapisano: 19102)
+[Tree] https://gedlingmaps.gedling.gov.uk/arcgis/rest/services/Utilities: nieprawidłowa odpowiedź ArcGIS { code: 499, message: 'Token Required', details: [] }
+[Tree] https://gedlingmaps.gedling.gov.uk/arcgis/rest/services -> gotowe (łącznie zapisano: 19102)
+[Tree] https://services.arcgis.com/9Nl857LBlQVyzq54/arcgis/rest/services -> gotowe (łącznie zapisano: 19143)
+[Tree] https://services9.arcgis.com/LDjZeb6YQUhmrxpA/arcgis/rest/services -> gotowe (łącznie zapisano: 19150)
+[Tree] https://services2.arcgis.com/qRqOFxxnwUHOSocZ/arcgis/rest/services -> gotowe (łącznie zapisano: 19224)
+[Tree] https://services8.arcgis.com/fz3KpsKgK9InMjh8/arcgis/rest/services -> gotowe (łącznie zapisano: 19250)
+[Tree] https://services3.arcgis.com/9Qz94N8Zml9hnG84/arcgis/rest/services -> gotowe (łącznie zapisano: 19288)
+[Tree] https://services3.arcgis.com/CNzkI2T3GmfwkaAR/arcgis/rest/services -> gotowe (łącznie zapisano: 19346)
+[Tree] https://services-eu1.arcgis.com/DpP8PgSz266eIxKC/arcgis/rest/services/innfaerslulag/FeatureServer: nieprawidłowa odpowiedź ArcGIS { code: 400, message: 'Invalid URL', details: [ 'Invalid URL' ] }
+[Tree] https://services1.arcgis.com/SXlSqsMsFxtSuzjx/arcgis/rest/services -> gotowe (łącznie zapisano: 19410)
+[Tree] https://services2.arcgis.com/UXbywc7dSkfgdPp4/arcgis/rest/services -> gotowe (łącznie zapisano: 19496)
+[Tree] https://services-eu1.arcgis.com/Og0TcdiKfTSqrv9a/arcgis/rest/services -> gotowe (łącznie zapisano: 19501)
+[Tree] https://services8.arcgis.com/JNnwXWlnlHIGz7Yq/arcgis/rest/services -> gotowe (łącznie zapisano: 19518)
+[Tree] https://services8.arcgis.com/gEjMfQjIBmRHMGao/arcgis/rest/services -> gotowe (łącznie zapisano: 19652)
+[Tree] https://services8.arcgis.com/FMIApMvHAoINs9wN/arcgis/rest/services -> gotowe (łącznie zapisano: 19680)
+[Tree] https://services-eu1.arcgis.com/DpP8PgSz266eIxKC/arcgis/rest/services -> gotowe (łącznie zapisano: 19719)
+[Tree] https://services4.arcgis.com/qyXbcmIW5f9UB6HS/arcgis/rest/services -> gotowe (łącznie zapisano: 19808)
+[Tree] https://services3.arcgis.com/cTnMkBRk4HWkUCRo/arcgis/rest/services -> gotowe (łącznie zapisano: 19882)
+[Tree] https://services.arcgis.com/kSZiBgsXsUF788NB/arcgis/rest/services -> gotowe (łącznie zapisano: 19939)
+[Tree] https://services.arcgis.com/8zunLZWYXqzwJUYx/arcgis/rest/services -> gotowe (łącznie zapisano: 20232)
+[Tree] https://services2.arcgis.com/kTzzDJBaecBOZCjk/arcgis/rest/services -> gotowe (łącznie zapisano: 20253)
+[Tree] https://services3.arcgis.com/t6lYS2Pmd8iVx1fy/arcgis/rest/services -> gotowe (łącznie zapisano: 20331)
+[Tree] https://services3.arcgis.com/9Ij3DUv1U3250Rno/arcgis/rest/services -> gotowe (łącznie zapisano: 20367)
+[Tree] https://services7.arcgis.com/Z0rixLlManVefxqY/arcgis/rest/services -> gotowe (łącznie zapisano: 20398)
+[Tree] https://services1.arcgis.com/Wz3RgwtkgJCGuhMd/arcgis/rest/services -> gotowe (łącznie zapisano: 20423)
+[Tree] https://services5.arcgis.com/M1SNYuFIW9v2gSO7/arcgis/rest/services -> gotowe (łącznie zapisano: 20429)
+[Tree] https://services7.arcgis.com/FMMKUgitF67uKfgb/arcgis/rest/services -> gotowe (łącznie zapisano: 20429)
+[Tree] https://services5.arcgis.com/vEKkiR87EoW8ptAc/arcgis/rest/services -> gotowe (łącznie zapisano: 20437)
+[Tree] https://services.arcgis.com/01Ry1VwSvqyQoNxM/arcgis/rest/services -> gotowe (łącznie zapisano: 20534)
+[Tree] https://services3.arcgis.com/2Pxs2zBdOuEfbewK/arcgis/rest/services -> gotowe (łącznie zapisano: 20547)
+[Tree] https://services.arcgis.com/pA2nEVnB6tquxgOW/arcgis/rest/services -> gotowe (łącznie zapisano: 20670)
+[Tree] https://services2.arcgis.com/zzN1kKcv4jyJtkCg/arcgis/rest/services: błąd pobierania [DOMException [TimeoutError]: The operation was aborted due to timeout]
+[Tree] https://services2.arcgis.com/zzN1kKcv4jyJtkCg/arcgis/rest/services -> gotowe (łącznie zapisano: 20670)
+[Tree] https://services2.arcgis.com/p0kPTvyvhLmiT5Ha/arcgis/rest/services -> gotowe (łącznie zapisano: 20751)
+[Tree] https://services.arcgis.com/A85FVaaHI2ql09bh/arcgis/rest/services -> gotowe (łącznie zapisano: 20816)
+[Tree] https://services8.arcgis.com/1ZDgtwPCMqJVJOQa/arcgis/rest/services -> gotowe (łącznie zapisano: 20835)
+[Tree] https://services.arcgis.com/xfNoiwYbWwrd3CKg/arcgis/rest/services -> gotowe (łącznie zapisano: 20925)
+[Tree] https://services7.arcgis.com/YbXkIIA8KPdh4cpO/arcgis/rest/services -> gotowe (łącznie zapisano: 21016)
+[Tree] https://services8.arcgis.com/L31p4Kvi5t2HjDqc/arcgis/rest/services -> gotowe (łącznie zapisano: 21055)
+[Tree] https://services2.arcgis.com/vtWYB5FnXRIsEqCM/arcgis/rest/services -> gotowe (łącznie zapisano: 21081)
+[Tree] https://services.arcgis.com/1WXsSdZFzziTTcic/arcgis/rest/services -> gotowe (łącznie zapisano: 21183)
+[Tree] https://services2.arcgis.com/n2knWtl5p0fT9O6L/arcgis/rest/services -> gotowe (łącznie zapisano: 21264)
+[Tree] https://services9.arcgis.com/DUYVFPAJ5YcaFDs0/arcgis/rest/services -> gotowe (łącznie zapisano: 21264)
+[Tree] https://services6.arcgis.com/oyYI2HS8AGrozIvy/arcgis/rest/services -> gotowe (łącznie zapisano: 21367)
+[Tree] https://maps.ottawa.ca/arcgis/rest/services -> gotowe (łącznie zapisano: 21752)
+[Tree] https://services2.arcgis.com/ziXVKVy3BiopMCCU/arcgis/rest/services -> gotowe (łącznie zapisano: 21771)
+[Tree] https://services7.arcgis.com/VM96AOoSWrP1cRGo/arcgis/rest/services -> gotowe (łącznie zapisano: 21798)
+[Tree] https://services7.arcgis.com/UaVN7e7yRdPuUqVj/arcgis/rest/services -> gotowe (łącznie zapisano: 21846)
+[Tree] https://services5.arcgis.com/hV6JU2wBKQ55HIgL/arcgis/rest/services -> gotowe (łącznie zapisano: 22063)
+[Tree] https://services.arcgis.com/QPnoxtBFXm6yYtyc/arcgis/rest/services -> gotowe (łącznie zapisano: 22098)
+[Tree] https://services6.arcgis.com/yQl4SOjuM0Xu5UJ9/arcgis/rest/services -> gotowe (łącznie zapisano: 22098)
+[Tree] https://services1.arcgis.com/mpVYz37anSdrK4d8/arcgis/rest/services -> gotowe (łącznie zapisano: 22122)
+[Tree] https://services9.arcgis.com/Yu2UzT0Yprgwp7dx/arcgis/rest/services -> gotowe (łącznie zapisano: 22242)
+file:///workspaces/willa-panorama/scripts/harvest-arcgis-trees.mjs:105
+    if (error) throw new Error("Nie udało się zapisać warstw ArcGIS", { cause: error });
+                     ^
+
+Error: Nie udało się zapisać warstw ArcGIS
+    at flushRows (file:///workspaces/willa-panorama/scripts/harvest-arcgis-trees.mjs:105:22)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async crawlServer (file:///workspaces/willa-panorama/scripts/harvest-arcgis-trees.mjs:166:3)
+    at async file:///workspaces/willa-panorama/scripts/harvest-arcgis-trees.mjs:177:5
+    at async Promise.all (index 7)
+    at async file:///workspaces/willa-panorama/scripts/harvest-arcgis-trees.mjs:181:1 {
+  [cause]: {
+    code: '57014',
+    details: null,
+    hint: null,
+    message: 'canceling statement due to statement timeout'
+  }
+}
+
+Node.js v24.22.2

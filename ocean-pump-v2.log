@@ -1,0 +1,52 @@
+nohup: ignoring input
+=== START: OCEAN PUMP V2 (limit bezpieczny: +180000 rekordów) ===
+
+[FILAR 1: ARCGIS HUB V2] Start (43 tematów)...
+
+[FILAR 2: ZENODO FIXED] Start pobierania zbiorów naukowych...
+
+[FILAR 3: CKAN CLEAN] Start skanowania portali krajowych...
+  [CKAN] Data.gov (US) | łącznie CKAN: 0
+  [CKAN] Open Canada | łącznie CKAN: 0
+  [HUB V2] temat="mining" | łącznie Hub: 901 | suma pompy: 1051
+  [CKAN] Data.gov.au | łącznie CKAN: 0
+  [CKAN] Data.gov.uk | łącznie CKAN: 20
+  [CKAN] GovData (DE) | łącznie CKAN: 88
+  [CKAN] Datos.gob.es (ES) | łącznie CKAN: 88
+  [CKAN] Dados.gov.br (BR) | łącznie CKAN: 88
+  [ZENODO] temat="geojson" | łącznie Zenodo: 469
+  [HUB V2] temat="copper" | łącznie Hub: 2058 | suma pompy: 2615
+  [CKAN] Data.gov.jp (JP) | łącznie CKAN: 88
+  [HUB V2] temat="lithium" | łącznie Hub: 3070 | suma pompy: 3827
+  [ZENODO] temat="geopackage" | łącznie Zenodo: 694
+  [ZENODO] temat="shapefile" | łącznie Zenodo: 694
+  [ZENODO] temat="geology" | łącznie Zenodo: 694
+  [ZENODO] temat="mining" | łącznie Zenodo: 694
+  [ZENODO] temat="climate" | łącznie Zenodo: 694
+  [ZENODO] temat="hydrology" | łącznie Zenodo: 694
+  [ZENODO] temat="biodiversity" | łącznie Zenodo: 694
+  [ZENODO] temat="soil" | łącznie Zenodo: 694
+  [ZENODO] temat="ecology" | łącznie Zenodo: 694
+  [ZENODO] temat="demographics" | łącznie Zenodo: 694
+  [ZENODO] temat="energy" | łącznie Zenodo: 694
+  [HUB V2] temat="gold" | łącznie Hub: 4211 | suma pompy: 4993
+  [HUB V2] temat="minerals" | łącznie Hub: 5809 | suma pompy: 6591
+  [HUB V2] temat="geology" | łącznie Hub: 7496 | suma pompy: 8278
+  [HUB V2] temat="soil" | łącznie Hub: 9791 | suma pompy: 10573
+  [HUB V2] temat="solar" | łącznie Hub: 11425 | suma pompy: 12207
+  [HUB V2] temat="wind" | łącznie Hub: 11641 | suma pompy: 12423
+  [HUB V2] temat="energy" | łącznie Hub: 12513 | suma pompy: 13295
+  [HUB V2] temat="power" | łącznie Hub: 13702 | suma pompy: 14484
+  [HUB V2] temat="battery" | łącznie Hub: 14877 | suma pompy: 15659
+  [HUB V2] temat="hydrology" | łącznie Hub: 16841 | suma pompy: 17623
+  [HUB V2] temat="groundwater" | łącznie Hub: 18433 | suma pompy: 19215
+  [HUB V2] temat="climate" | łącznie Hub: 19189 | suma pompy: 19971
+  [HUB V2] temat="temperature" | łącznie Hub: 20619 | suma pompy: 21401
+  [HUB V2] temat="rainfall" | łącznie Hub: 22124 | suma pompy: 22906
+  [HUB V2] temat="flood" | łącznie Hub: 23987 | suma pompy: 24769
+  [HUB V2] temat="earthquake" | łącznie Hub: 24458 | suma pompy: 25240
+  [HUB V2] temat="volcano" | łącznie Hub: 25422 | suma pompy: 26204
+  [HUB V2] temat="biodiversity" | łącznie Hub: 26469 | suma pompy: 27251
+  [HUB V2] temat="forest" | łącznie Hub: 28004 | suma pompy: 28786
+  [HUB V2] temat="wildlife" | łącznie Hub: 29156 | suma pompy: 29938
+  [HUB V2] temat="protected" | łącznie Hub: 30661 | suma pompy: 31443
