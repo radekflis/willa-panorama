@@ -328,125 +328,165 @@ export default function SprytoLupa3DMap() {
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#020617' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-      {/* Centralna zielona lupa SprytoLupa */}
+      {/* Centralna zielona lupa SprytoLupa — optyka ciemnozielonej butelki 1:1 z v4.5 */}
       <div
         style={{
           position: 'fixed',
           top: '50%',
           left: '50%',
           transform: 'translate(-50%, -50%)',
-          width: 176,
-          height: 176,
+          width: 168,
+          height: 168,
           borderRadius: '50%',
           zIndex: 20,
           pointerEvents: 'none',
-          background:
-            'radial-gradient(circle at 32% 28%, rgba(167, 243, 208, 0.34), rgba(16, 185, 129, 0.22) 55%, rgba(6, 78, 59, 0.52) 100%)',
-          border: '2px solid rgba(110, 231, 183, 0.72)',
-          boxShadow:
-            '0 0 32px rgba(16, 185, 129, 0.38), inset 0 0 22px rgba(255, 255, 255, 0.2)',
-          backdropFilter: 'blur(3px)',
-          WebkitBackdropFilter: 'blur(3px)',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          alignItems: 'center',
-          padding: '18px 16px',
-          boxSizing: 'border-box',
-          fontFamily: 'system-ui, sans-serif'
+          boxShadow: smoke && smoke.resolved_points_count > 0
+            ? '0 12px 24px rgba(0, 0, 0, 0.35), 0 0 12px 3px rgba(123, 173, 91, 0.38), 0 0 20px 4px rgba(208, 170, 83, 0.22)'
+            : '0 12px 24px rgba(0, 0, 0, 0.35)',
+          transition: 'box-shadow 350ms ease'
         }}
       >
-        <form
-          onSubmit={runScan}
-          style={{ position: 'relative', width: '100%', pointerEvents: 'auto' }}
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            borderRadius: '50%',
+            overflow: 'hidden',
+            backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+            WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+            boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)'
+          }}
         >
-          {!query && !focused && (
-            <div
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 4,
-                pointerEvents: 'none',
-                color: 'rgba(255,255,255,0.88)',
-                fontSize: 12,
-                textShadow: '0 1px 3px #000'
-              }}
-            >
-              <span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span>
-              <span>Zapytaj...</span>
-            </div>
-          )}
-          <input
-            aria-label="Zapytaj SprytoLupę"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            style={{
-              width: '100%',
-              background: 'transparent',
-              border: 0,
-              outline: 0,
-              textAlign: 'center',
-              color: '#fff',
-              fontSize: 16,
-              fontWeight: 600,
-              textShadow: '0 1px 4px #000'
-            }}
-          />
-        </form>
-
-        {smoke && smoke.rubyKeywords.length > 0 && !busy && (
           <div
             style={{
-              marginTop: 6,
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              background: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 80%)'
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              pointerEvents: 'none',
+              backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+              WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+              background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)'
+            }}
+          />
+          <div
+            style={{
+              position: 'absolute',
+              inset: '18% 14%',
               display: 'flex',
-              flexWrap: 'wrap',
+              flexDirection: 'column',
               justifyContent: 'center',
               gap: 3,
-              pointerEvents: 'auto'
+              fontFamily: 'system-ui, sans-serif',
+              pointerEvents: 'none'
             }}
           >
-            {smoke.rubyKeywords.slice(0, 5).map((kw) => (
-              <button
-                key={kw}
-                type="button"
-                onClick={() => focusKeyword(kw)}
+            <form
+              onSubmit={runScan}
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              style={{ position: 'relative', width: '100%', pointerEvents: 'auto', touchAction: 'manipulation' }}
+            >
+              {!query && !focused && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 3,
+                    pointerEvents: 'none',
+                    color: 'rgba(255,255,255,0.82)',
+                    fontSize: 11,
+                    textShadow: '0 1px 3px #000',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  <span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span> Zapytaj...
+                </div>
+              )}
+              <input
+                aria-label="Zapytaj SprytoLupę"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                maxLength={200}
                 style={{
-                  border: '1px solid rgba(255, 110, 125, 0.6)',
-                  borderRadius: 4,
-                  padding: '1px 5px',
-                  background: 'rgba(155, 17, 30, 0.78)',
+                  boxSizing: 'border-box',
+                  width: '100%',
+                  minWidth: 0,
+                  height: 20,
+                  padding: 0,
+                  border: 0,
+                  outline: 0,
+                  background: 'transparent',
                   color: '#fff',
-                  fontSize: 9,
-                  maxWidth: 72,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  cursor: 'pointer'
+                  textShadow: '0 1px 3px #000',
+                  fontSize: 16,
+                  userSelect: 'text',
+                  WebkitUserSelect: 'text',
+                  pointerEvents: 'auto'
                 }}
-              >
-                {kw}
-              </button>
-            ))}
-          </div>
-        )}
+              />
+            </form>
 
-        {(busy || statusText) && (
-          <div style={{ marginTop: 6, fontSize: 10, color: '#a7f3d0', textShadow: '0 1px 3px #000' }}>
-            {statusText || 'Skanuję...'}
-          </div>
-        )}
+            {smoke && smoke.rubyKeywords.length > 0 && !busy && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
+                {smoke.rubyKeywords.slice(0, 6).map((kw) => (
+                  <button
+                    key={kw}
+                    type="button"
+                    title={kw}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onClick={() => focusKeyword(kw)}
+                    style={{
+                      minWidth: 0,
+                      height: 14,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      border: '1px solid rgba(255, 110, 125, 0.45)',
+                      borderRadius: 3,
+                      padding: '0 3px',
+                      background: 'rgba(155, 17, 30, 0.72)',
+                      backdropFilter: 'blur(4px)',
+                      WebkitBackdropFilter: 'blur(4px)',
+                      color: '#fff',
+                      textShadow: '0 1px 2px #3d0007',
+                      fontSize: 9,
+                      lineHeight: '12px',
+                      cursor: 'pointer',
+                      touchAction: 'manipulation'
+                    }}
+                  >
+                    {kw}
+                  </button>
+                ))}
+              </div>
+            )}
 
-        {smoke && !busy && (
-          <div style={{ marginTop: 5, fontSize: 9, color: '#ecfdf5', textShadow: '0 1px 2px #000' }}>
-            Σ! {smoke.live_super_sum} · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
+            {(busy || statusText) && (
+              <div style={{ color: '#a7f3d0', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000' }}>
+                {statusText || 'Szukam...'}
+              </div>
+            )}
+
+            {smoke && !busy && (
+              <div style={{ color: 'rgba(255,255,255,0.88)', fontSize: 8.5, lineHeight: 1.1, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }}>
+                Σ! {smoke.live_super_sum} · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {/* Przycisk 3D / 2D w lewym górnym rogu */}
