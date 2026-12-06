@@ -5,6 +5,54 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { queryQuantumSmoke, type SmokeResponse, type SmokeFeature } from '@/lib/sprytolupa/smokeClient';
 
+const PL_TO_EN: Record<string, string> = {
+  'miedź': 'copper',
+  'miedz': 'copper',
+  'żelazo': 'iron',
+  'zelazo': 'iron',
+  'złoto': 'gold',
+  'zloto': 'gold',
+  'lit': 'lithium',
+  'kopalnie': 'mining',
+  'kopalnia': 'mining',
+  'złoża': 'minerals',
+  'zloza': 'minerals',
+  'minerały': 'minerals',
+  'mineraly': 'minerals',
+  'geologia': 'geology',
+  'skały': 'geology',
+  'skaly': 'geology',
+  'woda': 'water',
+  'klimat': 'climate',
+  'pogoda': 'climate',
+  'las': 'forest',
+  'lasy': 'forest',
+  'energia': 'energy',
+  'słońce': 'solar',
+  'slonce': 'solar',
+  'wiatr': 'wind',
+  'działki': 'parcel',
+  'dzialki': 'parcel',
+  'kataster': 'cadastre',
+  'prawo': 'zoning',
+  'koncesje': 'mining',
+  'skażenia': 'pollution',
+  'skazenia': 'pollution',
+  'powódź': 'flood',
+  'powodz': 'flood',
+  'wulkan': 'volcano',
+  'przyroda': 'biodiversity'
+};
+
+function expandQueryForOcean(raw: string): string {
+  const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  const extra: string[] = [];
+  for (const t of tokens) {
+    if (PL_TO_EN[t]) extra.push(PL_TO_EN[t]);
+  }
+  return extra.length > 0 ? `${raw} ${extra.join(' ')}` : raw;
+}
+
 interface GeoTarget {
   lon: number;
   lat: number;
@@ -17,9 +65,9 @@ async function geocodePlace(rawQuery: string): Promise<GeoTarget | null> {
   if (words.length === 0) return null;
 
   const candidates = [
-    rawQuery.trim(),
+    words[0],
     words.slice(0, 2).join(' '),
-    words[0]
+    rawQuery.trim()
   ].filter((v, i, arr) => v.length >= 2 && arr.indexOf(v) === i);
 
   for (const q of candidates) {
@@ -37,7 +85,7 @@ async function geocodePlace(rawQuery: string): Promise<GeoTarget | null> {
       const lon = Number(hit.lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
 
-      const span = 0.9;
+      const span = 1.6;
       return {
         lon,
         lat,
@@ -63,6 +111,13 @@ export default function SprytoLupa3DMap() {
   const [smoke, setSmoke] = useState<SmokeResponse | null>(null);
   const [selected, setSelected] = useState<SmokeFeature | null>(null);
   const [pitch3D, setPitch3D] = useState(true);
+
+  // Pozycja lupy w pikselach (domyślnie środek ekranu, przesuwa się dokładnie pod palec)
+  const [lensPos, setLensPos] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    setLensPos({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
+  }, []);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -110,24 +165,30 @@ export default function SprytoLupa3DMap() {
 
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
+    // Stuknięcie w mapę przesuwa lupę dokładnie centralnie pod palec
+    map.on('click', (e: maplibregl.MapMouseEvent) => {
+      const features = map.queryRenderedFeatures(e.point, { layers: ['quantum-points-core'] });
+      if (features.length > 0) return;
+      setLensPos({ x: e.point.x, y: e.point.y });
+    });
+
     map.on('style.load', () => {
       try {
         map.setProjection({ type: 'globe' });
-      } catch {
-        // fallback
-      }
+      } catch {}
 
       map.addSource('quantum-foil', {
         type: 'geojson',
         data: { type: 'FeatureCollection', features: [] }
       });
 
+      // Kolorowa folia rozpięta BEZPOŚREDNIO na rzeźbie terenu 3D (zawsze widoczna)
       map.addLayer({
-        id: 'quantum-foil-3d',
-        type: 'fill-extrusion',
+        id: 'quantum-foil-surface',
+        type: 'fill',
         source: 'quantum-foil',
         paint: {
-          'fill-extrusion-color': [
+          'fill-color': [
             'interpolate',
             ['linear'],
             ['get', 'pressure'],
@@ -135,9 +196,7 @@ export default function SprytoLupa3DMap() {
             0.5, '#06b6d4',
             1, '#e11d48'
           ],
-          'fill-extrusion-height': ['get', 'height'],
-          'fill-extrusion-base': 0,
-          'fill-extrusion-opacity': 0.38
+          'fill-opacity': 0.36
         }
       });
 
@@ -147,7 +206,7 @@ export default function SprytoLupa3DMap() {
         source: 'quantum-foil',
         paint: {
           'line-color': '#6ee7b7',
-          'line-width': 2.5,
+          'line-width': 3,
           'line-opacity': 0.95
         }
       });
@@ -162,10 +221,10 @@ export default function SprytoLupa3DMap() {
         type: 'circle',
         source: 'quantum-points',
         paint: {
-          'circle-radius': 15,
+          'circle-radius': 18,
           'circle-color': '#e11d48',
-          'circle-opacity': 0.34,
-          'circle-blur': 0.6
+          'circle-opacity': 0.42,
+          'circle-blur': 0.55
         }
       });
 
@@ -174,9 +233,9 @@ export default function SprytoLupa3DMap() {
         type: 'circle',
         source: 'quantum-points',
         paint: {
-          'circle-radius': 6.5,
+          'circle-radius': 7.5,
           'circle-color': '#fecdd3',
-          'circle-stroke-width': 2,
+          'circle-stroke-width': 2.5,
           'circle-stroke-color': '#9f1239'
         }
       });
@@ -243,11 +302,12 @@ export default function SprytoLupa3DMap() {
         setStatusText(`Wormhole → ${geo.label}`);
         map.flyTo({
           center: [geo.lon, geo.lat],
-          zoom: 7.5,
-          pitch: pitch3D ? 58 : 0,
-          duration: 2000,
+          zoom: 6.8,
+          pitch: pitch3D ? 55 : 0,
+          duration: 1800,
           essential: true
         });
+        setLensPos({ x: window.innerWidth / 2, y: window.innerHeight / 2 });
         bbox = geo.bbox;
       } else {
         const b = map.getBounds();
@@ -255,12 +315,14 @@ export default function SprytoLupa3DMap() {
       }
 
       setStatusText('Dym Kwantowy...');
-      const res = await queryQuantumSmoke(bbox, query);
+      const expandedQuery = expandQueryForOcean(query);
+      const res = await queryQuantumSmoke(bbox, expandedQuery);
       setSmoke(res);
       setStatusText(null);
 
-      const dx = (bbox[2] - bbox[0]) * 0.34;
-      const dy = (bbox[3] - bbox[1]) * 0.34;
+      // Kolorowa folia rozpięta na terenie w centrum obszaru
+      const dx = (bbox[2] - bbox[0]) * 0.32;
+      const dy = (bbox[3] - bbox[1]) * 0.32;
       const cx = (bbox[0] + bbox[2]) / 2;
       const cy = (bbox[1] + bbox[3]) / 2;
 
@@ -270,8 +332,7 @@ export default function SprytoLupa3DMap() {
           {
             type: 'Feature',
             properties: {
-              pressure: Math.min(1, Math.max(0.15, res.live_super_sum / 1.2)),
-              height: Math.max(180, Math.min(3500, Math.round((res.live_super_sum || 0.3) * 1400)))
+              pressure: Math.min(1, Math.max(0.25, res.live_super_sum / 1.2))
             },
             geometry: {
               type: 'Polygon',
@@ -292,10 +353,6 @@ export default function SprytoLupa3DMap() {
 
       const ptsSource = map.getSource('quantum-points') as maplibregl.GeoJSONSource | undefined;
       ptsSource?.setData(res.data as unknown as GeoJSON.FeatureCollection);
-
-      if (res.data.features.length === 0) {
-        setErrorText('Brak punktów w tym wycinku Oceanu (folia pokazuje obszar skanu).');
-      }
     } catch (err) {
       setStatusText(null);
       setErrorText(err instanceof Error ? err.message : 'Błąd połączenia z /api/sprytolupa/smoke');
@@ -312,7 +369,7 @@ export default function SprytoLupa3DMap() {
     );
     if (!feat) return;
     const [lon, lat] = feat.geometry.coordinates;
-    map.flyTo({ center: [lon, lat], zoom: 11, pitch: pitch3D ? 60 : 0, duration: 1400 });
+    map.flyTo({ center: [lon, lat], zoom: 8.5, pitch: pitch3D ? 55 : 0, duration: 1200 });
     setSelected(feat);
   };
 
@@ -321,175 +378,183 @@ export default function SprytoLupa3DMap() {
     if (!map) return;
     const next = !pitch3D;
     setPitch3D(next);
-    map.easeTo({ pitch: next ? 58 : 0, duration: 700 });
+    map.easeTo({ pitch: next ? 56 : 0, duration: 700 });
   };
+
+  const attrEntries = selected
+    ? Object.entries(selected.properties.attributes || {})
+        .filter(([, v]) => v != null && String(v).trim() !== '')
+        .slice(0, 6)
+    : [];
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#020617' }}>
       <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
 
-      {/* Centralna zielona lupa SprytoLupa — optyka ciemnozielonej butelki 1:1 z v4.5 */}
-      <div
-        style={{
-          position: 'fixed',
-          top: '50%',
-          left: '50%',
-          transform: 'translate(-50%, -50%)',
-          width: 168,
-          height: 168,
-          borderRadius: '50%',
-          zIndex: 20,
-          pointerEvents: 'none',
-          boxShadow: smoke && smoke.resolved_points_count > 0
-            ? '0 12px 24px rgba(0, 0, 0, 0.35), 0 0 12px 3px rgba(123, 173, 91, 0.38), 0 0 20px 4px rgba(208, 170, 83, 0.22)'
-            : '0 12px 24px rgba(0, 0, 0, 0.35)',
-          transition: 'box-shadow 350ms ease'
-        }}
-      >
+      {/* Ciemnozielona lupa butelkowa v4.5 — płynnie podąża za miejscem dotknięcia */}
+      {lensPos && (
         <div
           style={{
-            position: 'absolute',
-            inset: 0,
+            position: 'fixed',
+            left: lensPos.x,
+            top: lensPos.y,
+            transform: 'translate(-50%, -50%)',
+            width: 168,
+            height: 168,
             borderRadius: '50%',
-            overflow: 'hidden',
-            backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-            WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-            boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)'
+            zIndex: 20,
+            pointerEvents: 'none',
+            boxShadow: smoke && smoke.resolved_points_count > 0
+              ? '0 12px 24px rgba(0, 0, 0, 0.35), 0 0 12px 3px rgba(123, 173, 91, 0.38), 0 0 20px 4px rgba(208, 170, 83, 0.22)'
+              : '0 12px 24px rgba(0, 0, 0, 0.35)',
+            transition: 'left 320ms cubic-bezier(0.22, 1, 0.36, 1), top 320ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 350ms ease'
           }}
         >
           <div
             style={{
               position: 'absolute',
               inset: 0,
-              pointerEvents: 'none',
-              background: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 80%)'
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              pointerEvents: 'none',
+              borderRadius: '50%',
+              overflow: 'hidden',
               backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
               WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
-              background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)'
-            }}
-          />
-          <div
-            style={{
-              position: 'absolute',
-              inset: '18% 14%',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              gap: 3,
-              fontFamily: 'system-ui, sans-serif',
-              pointerEvents: 'none'
+              boxShadow: 'inset 0 -10px 18px rgba(1, 12, 2, 0.92), inset 0 6px 12px rgba(1, 14, 2, 0.65)'
             }}
           >
-            <form
-              onSubmit={runScan}
-              onPointerDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              style={{ position: 'relative', width: '100%', pointerEvents: 'auto', touchAction: 'manipulation' }}
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                background: 'radial-gradient(circle at center, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, transparent 80%)'
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                pointerEvents: 'none',
+                backdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+                WebkitBackdropFilter: 'contrast(1.24) saturate(1.42) brightness(0.88)',
+                background: 'linear-gradient(180deg, rgba(1, 18, 3, 0.88) 0%, rgba(16, 84, 22, 0.42) 14%, rgba(190, 245, 195, 0.22) 21%, rgba(22, 98, 26, 0.34) 30%, rgba(12, 74, 18, 0.46) 62%, rgba(4, 34, 7, 0.82) 86%, rgba(1, 16, 3, 0.95) 100%), linear-gradient(90deg, rgba(1, 18, 3, 0.72) 0%, transparent 12%, transparent 88%, rgba(1, 18, 3, 0.78) 100%)'
+              }}
+            />
+            <div
+              style={{
+                position: 'absolute',
+                inset: '18% 14%',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 3,
+                fontFamily: 'system-ui, sans-serif',
+                pointerEvents: 'none'
+              }}
             >
-              {!query && !focused && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 3,
-                    pointerEvents: 'none',
-                    color: 'rgba(255,255,255,0.82)',
-                    fontSize: 11,
-                    textShadow: '0 1px 3px #000',
-                    whiteSpace: 'nowrap'
-                  }}
-                >
-                  <span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span> Zapytaj...
-                </div>
-              )}
-              <input
-                aria-label="Zapytaj SprytoLupę"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                maxLength={200}
-                style={{
-                  boxSizing: 'border-box',
-                  width: '100%',
-                  minWidth: 0,
-                  height: 20,
-                  padding: 0,
-                  border: 0,
-                  outline: 0,
-                  background: 'transparent',
-                  color: '#fff',
-                  textShadow: '0 1px 3px #000',
-                  fontSize: 16,
-                  userSelect: 'text',
-                  WebkitUserSelect: 'text',
-                  pointerEvents: 'auto'
-                }}
-              />
-            </form>
-
-            {smoke && smoke.rubyKeywords.length > 0 && !busy && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
-                {smoke.rubyKeywords.slice(0, 6).map((kw) => (
-                  <button
-                    key={kw}
-                    type="button"
-                    title={kw}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onTouchStart={(e) => e.stopPropagation()}
-                    onClick={() => focusKeyword(kw)}
+              <form
+                onSubmit={runScan}
+                onPointerDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                style={{ position: 'relative', width: '100%', pointerEvents: 'auto', touchAction: 'manipulation' }}
+              >
+                {!query && !focused && (
+                  <div
+                    aria-hidden="true"
                     style={{
-                      minWidth: 0,
-                      height: 14,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      border: '1px solid rgba(255, 110, 125, 0.45)',
-                      borderRadius: 3,
-                      padding: '0 3px',
-                      background: 'rgba(155, 17, 30, 0.72)',
-                      backdropFilter: 'blur(4px)',
-                      WebkitBackdropFilter: 'blur(4px)',
-                      color: '#fff',
-                      textShadow: '0 1px 2px #3d0007',
-                      fontSize: 9,
-                      lineHeight: '12px',
-                      cursor: 'pointer',
-                      touchAction: 'manipulation'
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 3,
+                      pointerEvents: 'none',
+                      color: 'rgba(255,255,255,0.82)',
+                      fontSize: 11,
+                      textShadow: '0 1px 3px #000',
+                      whiteSpace: 'nowrap'
                     }}
                   >
-                    {kw}
-                  </button>
-                ))}
-              </div>
-            )}
+                    <span className="animate-pulse" style={{ color: '#fff', fontWeight: 700 }}>|</span> Zapytaj...
+                  </div>
+                )}
+                <input
+                  aria-label="Zapytaj SprytoLupę"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  maxLength={200}
+                  style={{
+                    boxSizing: 'border-box',
+                    width: '100%',
+                    minWidth: 0,
+                    height: 20,
+                    padding: 0,
+                    border: 0,
+                    outline: 0,
+                    background: 'transparent',
+                    color: '#fff',
+                    textShadow: '0 1px 3px #000',
+                    fontSize: 16,
+                    userSelect: 'text',
+                    WebkitUserSelect: 'text',
+                    pointerEvents: 'auto'
+                  }}
+                />
+              </form>
 
-            {(busy || statusText) && (
-              <div style={{ color: '#a7f3d0', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000' }}>
-                {statusText || 'Szukam...'}
-              </div>
-            )}
+              {smoke && smoke.rubyKeywords.length > 0 && !busy && (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 2, pointerEvents: 'auto' }}>
+                  {smoke.rubyKeywords.slice(0, 6).map((kw) => (
+                    <button
+                      key={kw}
+                      type="button"
+                      title={kw}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onTouchStart={(e) => e.stopPropagation()}
+                      onClick={() => focusKeyword(kw)}
+                      style={{
+                        minWidth: 0,
+                        height: 14,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        border: '1px solid rgba(255, 110, 125, 0.45)',
+                        borderRadius: 3,
+                        padding: '0 3px',
+                        background: 'rgba(155, 17, 30, 0.72)',
+                        backdropFilter: 'blur(4px)',
+                        WebkitBackdropFilter: 'blur(4px)',
+                        color: '#fff',
+                        textShadow: '0 1px 2px #3d0007',
+                        fontSize: 9,
+                        lineHeight: '12px',
+                        cursor: 'pointer',
+                        touchAction: 'manipulation'
+                      }}
+                    >
+                      {kw}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-            {smoke && !busy && (
-              <div style={{ color: 'rgba(255,255,255,0.88)', fontSize: 8.5, lineHeight: 1.1, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }}>
-                Σ! {smoke.live_super_sum} · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
-              </div>
-            )}
+              {(busy || statusText) && (
+                <div style={{ color: '#a7f3d0', fontSize: 9, lineHeight: 1.1, textShadow: '0 1px 3px #000' }}>
+                  {statusText || 'Szukam...'}
+                </div>
+              )}
+
+              {smoke && !busy && (
+                <div style={{ color: 'rgba(255,255,255,0.88)', fontSize: 8.5, lineHeight: 1.1, textShadow: '0 1px 2px #000', whiteSpace: 'nowrap' }}>
+                  Σ! {smoke.live_super_sum} · {smoke.resolved_points_count} pkt · {smoke.responding_sources_count} źr.
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Przycisk 3D / 2D w lewym górnym rogu */}
+      {/* Przycisk 3D / 2D */}
       <button
         type="button"
         onClick={toggle3D}
@@ -541,7 +606,7 @@ export default function SprytoLupa3DMap() {
             bottom: 20,
             right: 16,
             zIndex: 30,
-            width: 'min(90vw, 340px)',
+            width: 'min(90vw, 350px)',
             padding: 12,
             borderRadius: 14,
             background: 'rgba(15, 23, 42, 0.92)',
@@ -561,6 +626,16 @@ export default function SprytoLupa3DMap() {
             </button>
           </div>
           <div style={{ fontSize: 11, color: '#6ee7b7', marginTop: 2 }}>{selected.properties.source_title}</div>
+          {attrEntries.length > 0 && (
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, color: 'rgba(255,255,255,0.88)' }}>
+              {attrEntries.map(([k, v]) => (
+                <div key={k}>
+                  <span style={{ color: '#94a3b8' }}>{k}: </span>
+                  <span>{String(v).slice(0, 120)}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {selected.properties.audio_url && (
             <audio controls src={selected.properties.audio_url} style={{ width: '100%', height: 28, marginTop: 8 }} />
           )}
