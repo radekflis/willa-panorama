@@ -50,3 +50,23 @@ nohup: ignoring input
   [HUB V2] temat="forest" | łącznie Hub: 28004 | suma pompy: 28786
   [HUB V2] temat="wildlife" | łącznie Hub: 29156 | suma pompy: 29938
   [HUB V2] temat="protected" | łącznie Hub: 30661 | suma pompy: 31443
+  [HUB V2] temat="pollution" | łącznie Hub: 31228 | suma pompy: 32010
+  [HUB V2] temat="air quality" | łącznie Hub: 31937 | suma pompy: 32719
+  [HUB V2] temat="zoning" | łącznie Hub: 34083 | suma pompy: 34865
+  [HUB V2] temat="parcel" | łącznie Hub: 35802 | suma pompy: 36584
+  [HUB V2] temat="cadastre" | łącznie Hub: 38094 | suma pompy: 38876
+  [HUB V2] temat="tax" | łącznie Hub: 39784 | suma pompy: 40566
+  [HUB V2] temat="demographics" | łącznie Hub: 40589 | suma pompy: 41371
+  [HUB V2] temat="health" | łącznie Hub: 40787 | suma pompy: 41569
+  [HUB V2] temat="infrastructure" | łącznie Hub: 42341 | suma pompy: 43123
+  [HUB V2] temat="africa" | łącznie Hub: 43227 | suma pompy: 44009
+  [HUB V2] temat="kenya" | łącznie Hub: 44671 | suma pompy: 45453
+  [HUB V2] temat="ethiopia" | łącznie Hub: 45925 | suma pompy: 46707
+  [HUB V2] temat="spain" | łącznie Hub: 46678 | suma pompy: 47460
+  [HUB V2] temat="canary" | łącznie Hub: 47523 | suma pompy: 48305
+  [HUB V2] temat="brazil" | łącznie Hub: 47566 | suma pompy: 48348
+  [HUB V2] temat="india" | łącznie Hub: 48522 | suma pompy: 49304
+  [HUB V2] temat="japan" | łącznie Hub: 48861 | suma pompy: 49643
+  [HUB V2] temat="poland" | łącznie Hub: 49574 | suma pompy: 50356
+  [HUB V2] temat="germany" | łącznie Hub: 50614 | suma pompy: 51396
+=== ZAKOŃCZONO OCEAN PUMP V2 === {"arcgisHub":50614,"zenodo":694,"ckan":88}
