@@ -6,6 +6,7 @@ import SprytoLupaOverlay, {
   type IntentCategory,
   type LupaPoint,
 } from "@/components/SprytoLupaOverlay";
+import { LivingTerrainLayer } from "./living-terrain-layer";
 import {
   BiomimeticPropertyDetail,
   type PropertyDetailData,
@@ -328,11 +329,14 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
         {notice && <span role="status" className="text-amber-100">{notice}</span>}
       </div>}
       {mapReady && mapRef.current && (
-        <SprytoLupaOverlay
+        <>
+        <LivingTerrainLayer map={mapReady ? mapRef.current : null} />
+      <SprytoLupaOverlay
           mainMap={mapRef.current}
           points={lupaPoints}
           onPointActivate={activateLupaPoint}
         />
+      </>
       )}
       {selectedProperty && (
         <div
