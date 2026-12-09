@@ -1,36 +1,74 @@
 import { NextResponse } from 'next/server';
 
-type Pt = [number, number]; // [lat, lng]
+type Pt = [number, number];
 
-interface TerrainPayload {
-  waterPolygons: Pt[][];
-  shoreLines: Pt[][];
-  forestPolygons: Pt[][];
-  roads: Array<{ kind: 'major' | 'minor'; points: Pt[] }>;
-  weather: {
-    windSpeedKmh: number;
-    windDirDeg: number;
-    cloudCover: number;
-    precipitation: number;
-  };
-  osmOk: boolean;
+interface OverpassGeom {
+  lat: number;
+  lon: number;
+}
+
+interface OverpassMember {
+  type?: string;
+  role?: string;
+  geometry?: OverpassGeom[];
+}
+
+interface OverpassElement {
+  type: 'way' | 'relation';
+  tags?: Record<string, string>;
+  geometry?: OverpassGeom[];
+  members?: OverpassMember[];
 }
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
 ];
 
 function simplifyLine(coords: Pt[], maxPts: number): Pt[] {
   if (coords.length <= maxPts) return coords;
   const step = Math.ceil(coords.length / maxPts);
   const out: Pt[] = [];
-  for (let i = 0; i < coords.length; i += step) {
-    out.push(coords[i]);
-  }
+  for (let i = 0; i < coords.length; i += step) out.push(coords[i]);
   const last = coords[coords.length - 1];
   if (out[out.length - 1] !== last) out.push(last);
   return out;
+}
+
+function samePt(a: Pt, b: Pt) {
+  return Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+}
+
+function stitchRings(segments: Pt[][]): Pt[][] {
+  const pool = segments.filter((s) => s.length >= 2).map((s) => [...s]);
+  const rings: Pt[][] = [];
+
+  while (pool.length > 0) {
+    let ring = pool.shift()!;
+    let merged = true;
+    while (merged && !samePt(ring[0], ring[ring.length - 1])) {
+      merged = false;
+      const tail = ring[ring.length - 1];
+      for (let i = 0; i < pool.length; i++) {
+        const seg = pool[i];
+        if (samePt(tail, seg[0])) {
+          ring = ring.concat(seg.slice(1));
+          pool.splice(i, 1);
+          merged = true;
+          break;
+        }
+        if (samePt(tail, seg[seg.length - 1])) {
+          ring = ring.concat(seg.slice(0, -1).reverse());
+          pool.splice(i, 1);
+          merged = true;
+          break;
+        }
+      }
+    }
+    if (ring.length >= 3) rings.push(simplifyLine(ring, 180));
+  }
+  return rings;
 }
 
 async function fetchWeather(lat: number, lng: number) {
@@ -39,7 +77,7 @@ async function fetchWeather(lat: number, lng: number) {
       `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}` +
       `&current=wind_speed_10m,wind_direction_10m,cloud_cover,precipitation`;
     const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) throw new Error('weather status');
+    if (!res.ok) throw new Error('weather');
     const json = await res.json();
     const c = json?.current || {};
     return {
@@ -56,15 +94,15 @@ async function fetchWeather(lat: number, lng: number) {
 async function fetchOverpass(s: number, w: number, n: number, e: number) {
   const bbox = `${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}`;
   const query = `
-[out:json][timeout:8];
+[out:json][timeout:10];
 (
-  way["natural"="water"](${bbox});
-  way["landuse"="reservoir"](${bbox});
+  wr["natural"="water"](${bbox});
+  wr["landuse"="reservoir"](${bbox});
   way["natural"="coastline"](${bbox});
-  way["waterway"="riverbank"](${bbox});
-  way["landuse"="forest"](${bbox});
-  way["natural"="wood"](${bbox});
-  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential)$"](${bbox});
+  wr["waterway"="riverbank"](${bbox});
+  wr["landuse"~"^(forest|meadow|grass|orchard)$"](${bbox});
+  wr["natural"~"^(wood|scrub|grassland)$"](${bbox});
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service)$"](${bbox});
 );
 out geom qt 260;
 `;
@@ -75,51 +113,68 @@ out geom qt 260;
         method: 'POST',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          'User-Agent': 'SprytoLupa-LivingTerrain/1.0',
+          'User-Agent': 'SprytoLupa-LivingTerrain/1.2',
         },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(8500),
+        signal: AbortSignal.timeout(9000),
       });
       if (!res.ok) continue;
       const json = await res.json();
-      const elements = Array.isArray(json?.elements) ? json.elements : [];
+      const elements: OverpassElement[] = Array.isArray(json?.elements) ? json.elements : [];
 
       const waterPolygons: Pt[][] = [];
       const shoreLines: Pt[][] = [];
       const forestPolygons: Pt[][] = [];
       const roads: Array<{ kind: 'major' | 'minor'; points: Pt[] }> = [];
 
+      const toPts = (geom?: OverpassGeom[]) =>
+        (geom || [])
+          .map((g) => [Number(g.lat), Number(g.lon)] as Pt)
+          .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+
       for (const el of elements) {
-        if (!Array.isArray(el?.geometry) || el.geometry.length < 2) continue;
-        const tags = (el.tags || {}) as Record<string, string>;
-        const pts: Pt[] = el.geometry
-          .map((g: { lat: number; lon: number }) => [Number(g.lat), Number(g.lon)] as Pt)
-          .filter((p: Pt) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+        const tags = el.tags || {};
+        const isWater =
+          tags.natural === 'water' ||
+          tags.landuse === 'reservoir' ||
+          tags.waterway === 'riverbank';
+        const isForest =
+          /^(forest|meadow|grass|orchard)$/.test(tags.landuse || '') ||
+          /^(wood|scrub|grassland)$/.test(tags.natural || '');
+
+        if (el.type === 'relation' && Array.isArray(el.members)) {
+          const outerSegs = el.members
+            .filter((m) => m.type === 'way' && m.role !== 'inner' && Array.isArray(m.geometry))
+            .map((m) => toPts(m.geometry));
+          const rings = stitchRings(outerSegs);
+          for (const ring of rings) {
+            if (isWater && waterPolygons.length < 40) {
+              waterPolygons.push(ring);
+              shoreLines.push(ring);
+            } else if (isForest && forestPolygons.length < 60) {
+              forestPolygons.push(ring);
+            }
+          }
+          continue;
+        }
+
+        const pts = toPts(el.geometry);
         if (pts.length < 2) continue;
 
         if (tags.natural === 'coastline') {
-          if (shoreLines.length < 40) shoreLines.push(simplifyLine(pts, 70));
-        } else if (
-          tags.natural === 'water' ||
-          tags.landuse === 'reservoir' ||
-          tags.waterway === 'riverbank'
-        ) {
-          if (pts.length >= 3 && waterPolygons.length < 45) {
-            const simple = simplifyLine(pts, 75);
+          if (shoreLines.length < 50) shoreLines.push(simplifyLine(pts, 120));
+        } else if (isWater && pts.length >= 3) {
+          if (waterPolygons.length < 40) {
+            const simple = simplifyLine(pts, 140);
             waterPolygons.push(simple);
             shoreLines.push(simple);
           }
-        } else if (tags.landuse === 'forest' || tags.natural === 'wood') {
-          if (pts.length >= 3 && forestPolygons.length < 45) {
-            forestPolygons.push(simplifyLine(pts, 65));
-          }
+        } else if (isForest && pts.length >= 3) {
+          if (forestPolygons.length < 60) forestPolygons.push(simplifyLine(pts, 90));
         } else if (tags.highway) {
-          if (roads.length < 95) {
-            const major = /^(motorway|trunk|primary|secondary)$/.test(tags.highway);
-            roads.push({
-              kind: major ? 'major' : 'minor',
-              points: simplifyLine(pts, 45),
-            });
+          if (roads.length < 110) {
+            const major = /^(motorway|trunk|primary|secondary|tertiary)$/.test(tags.highway);
+            roads.push({ kind: major ? 'major' : 'minor', points: simplifyLine(pts, 60) });
           }
         }
       }
@@ -147,6 +202,7 @@ export async function POST(req: Request) {
     const n = Number(body?.north);
     const e = Number(body?.east);
     const zoom = Number(body?.zoom ?? 12);
+    const weatherOnly = Boolean(body?.weatherOnly);
 
     if (![s, w, n, e].every(Number.isFinite)) {
       return NextResponse.json({ error: 'Invalid bbox' }, { status: 400 });
@@ -157,8 +213,7 @@ export async function POST(req: Request) {
     const span = Math.max(Math.abs(n - s), Math.abs(e - w));
 
     const weatherPromise = fetchWeather(cLat, cLng);
-    // Przy dużym oddaleniu nie przeciążamy Overpass — lecą cienie chmur i wiatr
-    const shouldFetchOsm = zoom >= 11 && span <= 0.45;
+    const shouldFetchOsm = !weatherOnly && zoom >= 11 && span <= 0.65;
     const osmPromise = shouldFetchOsm
       ? fetchOverpass(s, w, n, e)
       : Promise.resolve({
@@ -170,13 +225,7 @@ export async function POST(req: Request) {
         });
 
     const [weather, osm] = await Promise.all([weatherPromise, osmPromise]);
-
-    const payload: TerrainPayload = {
-      ...osm,
-      weather,
-    };
-
-    return NextResponse.json(payload);
+    return NextResponse.json({ ...osm, weather });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Terrain vector error' },

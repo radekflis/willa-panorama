@@ -18,6 +18,156 @@ interface TerrainVectors {
   osmOk: boolean;
 }
 
+const CLIENT_OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://lz4.overpass-api.de/api/interpreter',
+];
+
+function simplifyLine(coords: Pt[], maxPts: number): Pt[] {
+  if (coords.length <= maxPts) return coords;
+  const step = Math.ceil(coords.length / maxPts);
+  const out: Pt[] = [];
+  for (let i = 0; i < coords.length; i += step) out.push(coords[i]);
+  const last = coords[coords.length - 1];
+  if (out[out.length - 1] !== last) out.push(last);
+  return out;
+}
+
+function samePt(a: Pt, b: Pt) {
+  return Math.abs(a[0] - b[0]) < 1e-5 && Math.abs(a[1] - b[1]) < 1e-5;
+}
+
+function stitchRings(segments: Pt[][]): Pt[][] {
+  const pool = segments.filter((s) => s.length >= 2).map((s) => [...s]);
+  const rings: Pt[][] = [];
+  while (pool.length > 0) {
+    let ring = pool.shift()!;
+    let merged = true;
+    while (merged && !samePt(ring[0], ring[ring.length - 1])) {
+      merged = false;
+      const tail = ring[ring.length - 1];
+      for (let i = 0; i < pool.length; i++) {
+        const seg = pool[i];
+        if (samePt(tail, seg[0])) {
+          ring = ring.concat(seg.slice(1));
+          pool.splice(i, 1);
+          merged = true;
+          break;
+        }
+        if (samePt(tail, seg[seg.length - 1])) {
+          ring = ring.concat(seg.slice(0, -1).reverse());
+          pool.splice(i, 1);
+          merged = true;
+          break;
+        }
+      }
+    }
+    if (ring.length >= 3) rings.push(simplifyLine(ring, 180));
+  }
+  return rings;
+}
+
+async function fetchOsmFromBrowser(
+  s: number,
+  w: number,
+  n: number,
+  e: number,
+  signal: AbortSignal
+) {
+  const bbox = `${s.toFixed(5)},${w.toFixed(5)},${n.toFixed(5)},${e.toFixed(5)}`;
+  const query = `
+[out:json][timeout:9];
+(
+  wr["natural"="water"](${bbox});
+  wr["landuse"="reservoir"](${bbox});
+  way["natural"="coastline"](${bbox});
+  wr["waterway"="riverbank"](${bbox});
+  wr["landuse"~"^(forest|meadow|grass|orchard)$"](${bbox});
+  wr["natural"~"^(wood|scrub|grassland)$"](${bbox});
+  way["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|service)$"](${bbox});
+);
+out geom qt 260;
+`;
+
+  for (const endpoint of CLIENT_OVERPASS) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal,
+      });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const elements = Array.isArray(json?.elements) ? json.elements : [];
+
+      const waterPolygons: Pt[][] = [];
+      const shoreLines: Pt[][] = [];
+      const forestPolygons: Pt[][] = [];
+      const roads: Array<{ kind: 'major' | 'minor'; points: Pt[] }> = [];
+
+      const toPts = (geom?: Array<{ lat: number; lon: number }>) =>
+        (geom || [])
+          .map((g) => [Number(g.lat), Number(g.lon)] as Pt)
+          .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+
+      for (const el of elements) {
+        const tags = (el.tags || {}) as Record<string, string>;
+        const isWater =
+          tags.natural === 'water' ||
+          tags.landuse === 'reservoir' ||
+          tags.waterway === 'riverbank';
+        const isForest =
+          /^(forest|meadow|grass|orchard)$/.test(tags.landuse || '') ||
+          /^(wood|scrub|grassland)$/.test(tags.natural || '');
+
+        if (el.type === 'relation' && Array.isArray(el.members)) {
+          const outerSegs = el.members
+            .filter((m: any) => m.type === 'way' && m.role !== 'inner' && Array.isArray(m.geometry))
+            .map((m: any) => toPts(m.geometry));
+          const rings = stitchRings(outerSegs);
+          for (const ring of rings) {
+            if (isWater && waterPolygons.length < 40) {
+              waterPolygons.push(ring);
+              shoreLines.push(ring);
+            } else if (isForest && forestPolygons.length < 60) {
+              forestPolygons.push(ring);
+            }
+          }
+          continue;
+        }
+
+        const pts = toPts(el.geometry);
+        if (pts.length < 2) continue;
+
+        if (tags.natural === 'coastline') {
+          if (shoreLines.length < 50) shoreLines.push(simplifyLine(pts, 120));
+        } else if (isWater && pts.length >= 3) {
+          if (waterPolygons.length < 40) {
+            const simple = simplifyLine(pts, 140);
+            waterPolygons.push(simple);
+            shoreLines.push(simple);
+          }
+        } else if (isForest && pts.length >= 3) {
+          if (forestPolygons.length < 60) forestPolygons.push(simplifyLine(pts, 90));
+        } else if (tags.highway) {
+          if (roads.length < 110) {
+            const major = /^(motorway|trunk|primary|secondary|tertiary)$/.test(tags.highway);
+            roads.push({ kind: major ? 'major' : 'minor', points: simplifyLine(pts, 60) });
+          }
+        }
+      }
+
+      return { waterPolygons, shoreLines, forestPolygons, roads, osmOk: true };
+    } catch {
+      if (signal.aborted) throw new Error('aborted');
+      continue;
+    }
+  }
+  return null;
+}
+
 const VERT_SRC = `
 attribute vec2 a_pos;
 varying vec2 v_uv;
@@ -62,10 +212,16 @@ float fbm(vec2 p) {
   mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
   for (int i = 0; i < 3; i++) {
     v += a * noise(p);
-    p = rot * p * 2.03 + vec2(17.3, 9.2);
+    p = rot * p * 2.02 + vec2(13.7, 9.2);
     a *= 0.5;
   }
   return v;
+}
+
+// Porter-Duff premultiplied source-over
+vec4 over(vec3 col, float a, vec4 dst) {
+  float ca = clamp(a, 0.0, 1.0);
+  return vec4(col * ca + dst.rgb * (1.0 - ca), ca + dst.a * (1.0 - ca));
 }
 
 void main() {
@@ -75,72 +231,83 @@ void main() {
   float forestMask = m.b;
 
   vec2 fragPx = v_uv * u_res;
-  vec2 worldM = (fragPx - u_anchorPx) * max(0.25, u_metersPerPx);
-  float windFactor = clamp(u_windSpeed / 30.0, 0.25, 1.8);
+  float mpp = max(0.15, u_metersPerPx);
+  vec2 worldM = (fragPx - u_anchorPx) * mpp;
+
+  // Adaptacyjna skala: wyraźne fale zarówno z bliska (zoom 18), jak i z daleka (zoom 12)
+  float waveScale = 1.0 / max(1.8, mpp * 14.0);
+  float windFactor = clamp(u_windSpeed / 22.0, 0.55, 2.2);
 
   vec2 wDir = normalize(u_windDir + vec2(0.0001, 0.0));
   vec2 crossDir = vec2(-wDir.y, wDir.x);
 
-  vec3 outColor = vec3(0.0);
-  float outAlpha = 0.0;
+  vec4 acc = vec4(0.0);
 
-  // 1. WODA: kierunkowe mikro-fale i refleksy światła (bez zakrywania satelity)
-  if (waterMask > 0.05) {
-    float n1 = fbm(worldM * 0.022 - wDir * u_time * (0.45 + windFactor * 0.5));
-    float w1 = sin(dot(worldM, wDir) * 0.14 - u_time * (1.4 + windFactor) + n1 * 4.2);
-    float w2 = sin(dot(worldM, crossDir * 0.65 + wDir * 0.75) * 0.23 - u_time * (1.1 + windFactor * 0.7) + n1 * 3.1);
-    float crest = clamp((w1 * 0.55 + w2 * 0.45) * 0.5 + 0.5, 0.0, 1.0);
-    float glint = pow(crest, 5.0);
+  // 1. WODA: kierunkowe fale, głębia i iskrzące refleksy słońca/księżyca
+  if (waterMask > 0.04) {
+    vec2 wp = worldM * waveScale;
+    float n1 = fbm(wp * 0.28 - wDir * u_time * (0.42 + windFactor * 0.35));
+    float w1 = sin(dot(wp, wDir) * 1.15 - u_time * (1.7 + windFactor * 0.9) + n1 * 4.5);
+    float w2 = sin(dot(wp, normalize(wDir * 0.72 + crossDir * 0.68)) * 1.85 - u_time * (1.35 + windFactor * 0.7) + n1 * 3.2);
+    float w3 = sin(dot(wp, normalize(wDir * 0.65 - crossDir * 0.76)) * 2.75 - u_time * 2.1 + n1 * 2.4);
 
-    vec3 dayWaterTint = mix(vec3(0.18, 0.58, 0.74), vec3(0.95, 0.99, 1.0), glint);
-    vec3 nightWaterTint = mix(vec3(0.08, 0.24, 0.46), vec3(0.68, 0.85, 1.0), glint);
-    vec3 waterCol = mix(dayWaterTint, nightWaterTint, u_night);
+    float waveH = (w1 * 0.48 + w2 * 0.34 + w3 * 0.18) * 0.5 + 0.5;
+    float crest = smoothstep(0.55, 0.95, waveH);
+    float sparkle = pow(waveH, 7.0);
 
-    float wAlpha = waterMask * (0.06 + glint * mix(0.36, 0.28, u_night));
-    outColor += waterCol * wAlpha;
-    outAlpha = max(outAlpha, wAlpha);
+    vec3 dayBase = mix(vec3(0.08, 0.34, 0.52), vec3(0.74, 0.92, 0.98), crest);
+    dayBase = mix(dayBase, vec3(1.0, 1.0, 1.0), sparkle);
+    vec3 nightBase = mix(vec3(0.04, 0.14, 0.30), vec3(0.45, 0.72, 0.96), crest);
+    nightBase = mix(nightBase, vec3(0.88, 0.95, 1.0), sparkle);
+
+    vec3 waterCol = mix(dayBase, nightBase, u_night);
+    float wAlpha = waterMask * (0.08 + crest * 0.24 + sparkle * mix(0.52, 0.36, u_night));
+    acc = over(waterCol, wAlpha, acc);
   }
 
-  // 2. LINIA BRZEGOWA: zapętlone fale rozbijające się o plażę / skały (piana)
-  if (shoreMask > 0.04) {
-    float nShore = fbm(worldM * 0.055 - wDir * u_time * 0.35);
-    float surfWave = sin(shoreMask * 14.0 - u_time * (1.6 + windFactor * 0.9) + nShore * 4.8);
-    float surfPeak = smoothstep(0.42, 0.94, surfWave);
-    float band = smoothstep(0.05, 0.45, shoreMask) * (1.0 - smoothstep(0.82, 1.0, shoreMask));
-    float edgeKiss = smoothstep(0.65, 0.98, shoreMask) * (0.45 + 0.55 * nShore);
+  // 2. LINIA BRZEGOWA: piana i przybój ściśle po mokrej stronie brzegu
+  float wetShore = shoreMask * smoothstep(0.06, 0.32, waterMask);
+  if (wetShore > 0.03) {
+    vec2 sp = worldM * waveScale;
+    float nShore = fbm(sp * 0.65 - wDir * u_time * 0.45);
+    // Dwie nakładające się fale dobiegające cyklicznie do brzegu
+    float surf1 = sin(shoreMask * 16.0 - u_time * (2.1 + windFactor * 0.7) + nShore * 4.5);
+    float surf2 = sin(shoreMask * 10.0 - u_time * (1.4 + windFactor * 0.5) + nShore * 3.2 + 1.8);
+    float foamCrest = smoothstep(0.32, 0.90, max(surf1, surf2 * 0.85));
+    float innerEdge = smoothstep(0.55, 0.96, shoreMask) * (0.50 + 0.50 * nShore);
 
-    float foamStrength = clamp(surfPeak * band * 0.78 + edgeKiss * 0.32, 0.0, 1.0);
-    vec3 foamCol = mix(vec3(0.94, 0.98, 1.0), vec3(0.55, 0.74, 0.92), u_night);
-    float fAlpha = foamStrength * mix(0.62, 0.34, u_night);
-
-    outColor = mix(outColor, foamCol * fAlpha, clamp(fAlpha * 1.4, 0.0, 1.0));
-    outAlpha = max(outAlpha, fAlpha);
+    float foamIntensity = clamp(foamCrest * smoothstep(0.04, 0.35, wetShore) * 0.85 + innerEdge * 0.55, 0.0, 1.0);
+    vec3 foamCol = mix(vec3(0.95, 0.98, 1.0), vec3(0.58, 0.78, 0.94), u_night);
+    float fAlpha = foamIntensity * mix(0.72, 0.42, u_night);
+    acc = over(foamCol, fAlpha, acc);
   }
 
-  // 3. LASY: organiczne podmuchy wiatru przesuwające się po koronach drzew
-  if (forestMask > 0.06) {
-    float gust = fbm(worldM * 0.015 - wDir * u_time * (0.9 + windFactor * 1.6));
-    float canopy = fbm(worldM * 0.085 + wDir * sin(u_time * 1.25) * 0.9);
-    float shimmer = smoothstep(0.45, 0.85, gust * 0.65 + canopy * 0.35);
+  // 3. LASY I ZIELEŃ: żywe podmuchy wiatru przesuwające się po koronach i trawach
+  if (forestMask > 0.05) {
+    vec2 fp = worldM * (waveScale * 0.55);
+    float gust = fbm(fp * 0.22 - wDir * u_time * (0.65 + windFactor * 0.95));
+    float canopy = fbm(fp * 1.15 + wDir * sin(u_time * 1.45 + gust * 4.0) * 0.55);
+    float waveLight = smoothstep(0.46, 0.82, gust * 0.62 + canopy * 0.38);
+    float waveDark = smoothstep(0.45, 0.18, gust * 0.70 + canopy * 0.30);
 
-    vec3 leafCol = mix(vec3(0.48, 0.72, 0.36), vec3(0.12, 0.24, 0.20), u_night);
-    float lAlpha = forestMask * shimmer * mix(0.18, 0.08, u_night);
-    outColor += leafCol * lAlpha;
-    outAlpha = max(outAlpha, lAlpha);
+    vec3 sunLeaf = mix(vec3(0.60, 0.82, 0.38), vec3(0.16, 0.34, 0.26), u_night);
+    vec3 shadeLeaf = vec3(0.03, 0.10, 0.05);
+
+    acc = over(sunLeaf, forestMask * waveLight * mix(0.24, 0.10, u_night), acc);
+    acc = over(shadeLeaf, forestMask * waveDark * mix(0.18, 0.08, u_night), acc);
   }
 
-  // 4. CIENIE CHMUR: płyną nad terenem zgodnie z realnym wiatrem (głębia 3D)
-  float cloudField = fbm(worldM * 0.0014 - wDir * u_time * (0.35 + windFactor * 0.75));
-  float cloudShadow = smoothstep(0.44, 0.80, cloudField) * mix(0.14, 0.30, clamp(u_cloudCover, 0.15, 1.0));
-  cloudShadow *= (1.0 - u_night * 0.72);
+  // 4. CIENIE CHMUR 3D: skalowane adaptacyjnie do aktualnego zbliżenia
+  float cloudCellM = max(140.0, mpp * 420.0);
+  float cField = fbm((worldM / cloudCellM) - wDir * u_time * (0.045 + windFactor * 0.035));
+  float cShadow = smoothstep(0.46, 0.78, cField) * mix(0.18, 0.34, clamp(u_cloudCover, 0.25, 1.0));
+  cShadow *= (1.0 - u_night * 0.75);
 
-  if (cloudShadow > 0.005) {
-    vec3 shadowCol = vec3(0.02, 0.05, 0.11);
-    outColor = mix(outColor, shadowCol * cloudShadow, cloudShadow * 0.65);
-    outAlpha = clamp(outAlpha + cloudShadow * 0.55, 0.0, 0.85);
+  if (cShadow > 0.005) {
+    acc = over(vec3(0.02, 0.05, 0.12), cShadow, acc);
   }
 
-  gl_FragColor = vec4(outColor, outAlpha);
+  gl_FragColor = acc;
 }
 `;
 
@@ -163,7 +330,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
 
   const [enabled, setEnabled] = useState(true);
   const [nightMode, setNightMode] = useState(false);
-  const [status, setStatus] = useState('Synchronizacja terenu...');
+  const [status, setStatus] = useState('Skanowanie wektorów OSM...');
 
   const enabledRef = useRef(enabled);
   const nightRef = useRef(nightMode);
@@ -175,11 +342,10 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     shoreLines: [],
     forestPolygons: [],
     roads: [],
-    weather: { windSpeedKmh: 14, windDirDeg: 250, cloudCover: 0.45, precipitation: 0 },
+    weather: { windSpeedKmh: 12, windDirDeg: 250, cloudCover: 0.45, precipitation: 0 },
     osmOk: false,
   });
 
-  // Gradacja fotograficzna Dzień / Noc bezpośrednio na podkładzie Google Maps
   useEffect(() => {
     if (!map) return;
     const div = map.getDiv();
@@ -187,7 +353,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     div.style.transition = 'filter 0.65s ease';
     div.style.filter =
       enabled && nightMode
-        ? 'brightness(0.40) contrast(1.26) saturate(0.70) hue-rotate(192deg)'
+        ? 'brightness(0.38) contrast(1.28) saturate(0.68) hue-rotate(192deg)'
         : 'none';
     return () => {
       div.style.filter = 'none';
@@ -205,14 +371,21 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     const maskCtx = maskCanvas.getContext('2d');
     const fxCtx = fxCanvas.getContext('2d');
 
-    // OverlayView do dokładnej projekcji lat/lng -> piksele ekranu
+    let cssW = 1;
+    let cssH = 1;
+    let maskDirty = true;
+    let anchorLatLng = new google.maps.LatLng(50.967, 16.615);
+
     const overlay = new google.maps.OverlayView();
-    overlay.onAdd = () => {};
-    overlay.draw = () => {};
+    overlay.onAdd = () => {
+      maskDirty = true;
+    };
+    overlay.draw = () => {
+      maskDirty = true;
+    };
     overlay.onRemove = () => {};
     overlay.setMap(map);
 
-    // Inicjalizacja WebGL1 (w pełni zgodny z iPadOS Safari)
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
@@ -268,11 +441,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       }
     }
 
-    let cssW = 1;
-    let cssH = 1;
-    let maskDirty = true;
-    let anchorLatLng = new google.maps.LatLng(50.967, 16.615);
-
     const syncSize = () => {
       const rect = mapDiv.getBoundingClientRect();
       cssW = Math.max(1, Math.floor(rect.width));
@@ -300,9 +468,8 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     syncSize();
     window.addEventListener('resize', syncSize);
 
-    // Pobieranie wektorów OSM + pogody Open-Meteo dla widocznego kadru
     let fetchAbort: AbortController | null = null;
-    let lastFetchKey = '';
+    let lastOkKey = '';
     let fetchTimer: ReturnType<typeof setTimeout> | null = null;
 
     const scheduleVectorFetch = () => {
@@ -314,54 +481,95 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
 
         const ne = bounds.getNorthEast();
         const sw = bounds.getSouthWest();
-        const key = `${sw.lat().toFixed(2)},${sw.lng().toFixed(2)},${ne.lat().toFixed(2)},${ne.lng().toFixed(2)},${Math.round(zoom)}`;
-        if (key === lastFetchKey) return;
-        lastFetchKey = key;
+        const span = Math.max(Math.abs(ne.lat() - sw.lat()), Math.abs(ne.lng() - sw.lng()));
+        const key = `${sw.lat().toFixed(3)},${sw.lng().toFixed(3)},${ne.lat().toFixed(3)},${ne.lng().toFixed(3)},${Math.round(zoom)}`;
+        if (key === lastOkKey && vectorsRef.current.osmOk) return;
 
         const center = bounds.getCenter();
         anchorLatLng = new google.maps.LatLng(
-          Math.round(center.lat() * 10) / 10,
-          Math.round(center.lng() * 10) / 10
+          Math.round(center.lat() * 100) / 100,
+          Math.round(center.lng() * 100) / 100
         );
 
         fetchAbort?.abort();
         fetchAbort = new AbortController();
+        const sig = fetchAbort.signal;
+
+        const shouldFetchOsm = zoom >= 11 && span <= 0.65;
+        setStatus(shouldFetchOsm ? 'Wczytuję fale, lasy i drogi...' : 'Chmury 3D · przybliż po fale i ruch');
 
         try {
-          const res = await fetch('/api/sprytolupa/terrain-vectors', {
+          // 1. Pogoda zawsze lekka z backendu, a OSM najpierw prosto z przeglądarki (omija limity IP Vercela)
+          const weatherPromise = fetch('/api/sprytolupa/terrain-vectors', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            signal: fetchAbort.signal,
+            signal: sig,
             body: JSON.stringify({
               south: sw.lat(),
               west: sw.lng(),
               north: ne.lat(),
               east: ne.lng(),
               zoom,
+              weatherOnly: true,
             }),
-          });
-          if (!res.ok) return;
-          const data = (await res.json()) as TerrainVectors;
-          vectorsRef.current = data;
+          })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+
+          let osmData = shouldFetchOsm
+            ? await fetchOsmFromBrowser(sw.lat(), sw.lng(), ne.lat(), ne.lng(), sig)
+            : null;
+
+          // Fallback serwerowy, jeśli przeglądarka nie dosięgnie Overpass
+          if (shouldFetchOsm && !osmData && !sig.aborted) {
+            const srvRes = await fetch('/api/sprytolupa/terrain-vectors', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: sig,
+              body: JSON.stringify({
+                south: sw.lat(),
+                west: sw.lng(),
+                north: ne.lat(),
+                east: ne.lng(),
+                zoom,
+              }),
+            });
+            if (srvRes.ok) {
+              const srvJson = await srvRes.json();
+              if (srvJson?.osmOk) osmData = srvJson;
+            }
+          }
+
+          const weatherJson = await weatherPromise;
+          if (sig.aborted) return;
+
+          const weather = weatherJson?.weather || vectorsRef.current.weather;
+          if (osmData) {
+            vectorsRef.current = { ...osmData, weather };
+            lastOkKey = key;
+          } else {
+            vectorsRef.current = { ...vectorsRef.current, weather };
+          }
           maskDirty = true;
 
-          const wKmh = Math.round(data.weather.windSpeedKmh);
-          const waterN = data.waterPolygons.length;
-          const forestN = data.forestPolygons.length;
-          const roadN = data.roads.length;
+          const v = vectorsRef.current;
+          const wKmh = Math.round(v.weather.windSpeedKmh);
           setStatus(
-            data.osmOk
-              ? `Wiatr ${wKmh} km/h · ${waterN} wód · ${forestN} lasów · ${roadN} dróg`
-              : `Wiatr ${wKmh} km/h · Chmury 3D (przybliż po fale i ruch)`
+            v.osmOk
+              ? `💨 ${wKmh} km/h · 🌊 ${v.waterPolygons.length} · 🌲 ${v.forestPolygons.length} · 🛣 ${v.roads.length}`
+              : `💨 ${wKmh} km/h · Chmury 3D (przesuń lekko po OSM)`
           );
         } catch {
           // Przerwane kolejnym ruchem mapy
         }
-      }, 420);
+      }, 360);
     };
 
     const listeners = [
       map.addListener('bounds_changed', () => {
+        maskDirty = true;
+      }),
+      map.addListener('zoom_changed', () => {
         maskDirty = true;
       }),
       map.addListener('idle', () => {
@@ -371,7 +579,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     ];
     scheduleVectorFetch();
 
-    // Rasteryzacja wektorów OSM do tekstury maski (R=woda, G=brzeg, B=las)
     const redrawMask = () => {
       if (!maskCtx || !gl || !maskTex) return;
       const proj = overlay.getProjection();
@@ -386,12 +593,11 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       maskCtx.fillStyle = '#000000';
       maskCtx.fillRect(0, 0, mw, mh);
 
-      // Tryb 'lighter' pozwala niezależnie sumować kanały R, G i B!
       maskCtx.globalCompositeOperation = 'lighter';
 
       const { waterPolygons, shoreLines, forestPolygons } = vectorsRef.current;
 
-      // Kanał R: woda
+      // R: woda
       if (waterPolygons.length > 0) {
         maskCtx.fillStyle = 'rgb(255, 0, 0)';
         for (const poly of waterPolygons) {
@@ -409,14 +615,14 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         }
       }
 
-      // Kanał G: strefa linii brzegowej (miękki gradient w głąb wody/plaży)
+      // G: strefa linii brzegowej (gradient w głąb wody)
       if (shoreLines.length > 0) {
         maskCtx.lineJoin = 'round';
         maskCtx.lineCap = 'round';
         const layers = [
-          { w: 12, a: 0.25 },
-          { w: 7, a: 0.40 },
-          { w: 3, a: 0.55 },
+          { w: 22, a: 0.20 },
+          { w: 13, a: 0.35 },
+          { w: 6, a: 0.55 },
         ];
         for (const layer of layers) {
           maskCtx.strokeStyle = `rgba(0, 255, 0, ${layer.a})`;
@@ -436,7 +642,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         }
       }
 
-      // Kanał B: lasy i zadrzewienia
+      // B: lasy, łąki i zieleń
       if (forestPolygons.length > 0) {
         maskCtx.fillStyle = 'rgb(0, 0, 255)';
         for (const poly of forestPolygons) {
@@ -459,7 +665,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       maskDirty = false;
     };
 
-    // Pętla 60 FPS: WebGL Shader + mikro-ruch na drogach (szczególnie w nocy)
     let raf = 0;
     const t0 = performance.now();
 
@@ -489,7 +694,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         redrawMask();
       }
 
-      // 1. Render WebGL Shader (woda, piana przy brzegu, lasy, cienie chmur)
       if (gl && program && maskTex && proj) {
         const aPx = proj.fromLatLngToContainerPixel(anchorLatLng);
         const w = vectorsRef.current.weather;
@@ -520,7 +724,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // 2. Render strumienia świateł na realnych drogach OSM (Dzień: subtelne punkty, Noc: wstęgi świateł)
       if (fxCtx && proj) {
         const dpr = fxCanvas.width / cssW;
         fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
@@ -531,9 +734,8 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         if (roads.length > 0 && zoom >= 12) {
           for (let rIdx = 0; rIdx < roads.length; rIdx++) {
             const road = roads[rIdx];
-            if (!isNight && road.kind !== 'major') continue;
+            if (!isNight && zoom < 15 && road.kind !== 'major') continue;
 
-            // Projekcja punktów drogi
             const screenPts: Array<{ x: number; y: number }> = [];
             let totalLen = 0;
             for (let i = 0; i < road.points.length; i++) {
@@ -547,62 +749,61 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
               }
               screenPts.push({ x: p.x, y: p.y });
             }
-            if (screenPts.length < 2 || totalLen < 18) continue;
+            if (screenPts.length < 2 || totalLen < 24) continue;
 
-            // W nocy delikatna bursztynowa poświata głównych arterii
             if (isNight && road.kind === 'major') {
-              fxCtx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
-              fxCtx.lineWidth = 3.2;
+              fxCtx.strokeStyle = 'rgba(251, 191, 36, 0.18)';
+              fxCtx.lineWidth = 3.5;
               fxCtx.beginPath();
               fxCtx.moveTo(screenPts[0].x, screenPts[0].y);
-              for (let i = 1; i < screenPts.length; i++) {
-                fxCtx.lineTo(screenPts[i].x, screenPts[i].y);
-              }
+              for (let i = 1; i < screenPts.length; i++) fxCtx.lineTo(screenPts[i].x, screenPts[i].y);
               fxCtx.stroke();
             }
 
-            // Pojazdy / punkty świateł płynące po geometrii drogi
-            const count = Math.min(isNight ? 5 : 2, Math.max(1, Math.floor(totalLen / (isNight ? 75 : 150))));
-            const speedPx = (road.kind === 'major' ? 38 : 20) * Math.max(0.5, (zoom - 10) * 0.35);
+            const count = Math.min(isNight ? 5 : 3, Math.max(1, Math.floor(totalLen / (isNight ? 85 : 170))));
+            const speedPx = (road.kind === 'major' ? 42 : 22) * Math.max(0.55, (zoom - 11) * 0.35);
 
             for (let c = 0; c < count; c++) {
               const dir = c % 2 === 0 ? 1 : -1;
-              const phase = ((now * speedPx + rIdx * 43 + c * (totalLen / count)) % totalLen + totalLen) % totalLen;
+              const phase = ((now * speedPx + rIdx * 47 + c * (totalLen / count)) % totalLen + totalLen) % totalLen;
               const targetDist = dir === 1 ? phase : totalLen - phase;
 
-              let acc = 0;
+              let accDist = 0;
               for (let i = 1; i < screenPts.length; i++) {
                 const a = screenPts[i - 1];
                 const b = screenPts[i];
                 const seg = Math.hypot(b.x - a.x, b.y - a.y);
-                if (acc + seg >= targetDist && seg > 0.01) {
-                  const t = (targetDist - acc) / seg;
+                if (accDist + seg >= targetDist && seg > 0.01) {
+                  const t = (targetDist - accDist) / seg;
                   const vx = a.x + (b.x - a.x) * t;
                   const vy = a.y + (b.y - a.y) * t;
                   const ux = ((b.x - a.x) / seg) * dir;
                   const uy = ((b.y - a.y) / seg) * dir;
 
                   if (isNight) {
-                    // Ciepły reflektor z przodu + rubinowe światło tylne
-                    fxCtx.fillStyle = 'rgba(255, 248, 220, 0.92)';
+                    fxCtx.fillStyle = 'rgba(255, 248, 220, 0.95)';
                     fxCtx.beginPath();
-                    fxCtx.arc(vx + ux * 1.6, vy + uy * 1.6, 1.8, 0, Math.PI * 2);
+                    fxCtx.arc(vx + ux * 2.0, vy + uy * 2.0, 2.2, 0, Math.PI * 2);
                     fxCtx.fill();
 
-                    fxCtx.fillStyle = 'rgba(244, 63, 94, 0.85)';
+                    fxCtx.fillStyle = 'rgba(244, 63, 94, 0.90)';
                     fxCtx.beginPath();
-                    fxCtx.arc(vx - ux * 2.1, vy - uy * 2.1, 1.5, 0, Math.PI * 2);
+                    fxCtx.arc(vx - ux * 2.4, vy - uy * 2.4, 1.8, 0, Math.PI * 2);
                     fxCtx.fill();
                   } else {
-                    // W dzień dyskretny, realistyczny błysk odległego auta
-                    fxCtx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+                    fxCtx.fillStyle = 'rgba(15, 23, 42, 0.52)';
                     fxCtx.beginPath();
-                    fxCtx.arc(vx, vy, 1.35, 0, Math.PI * 2);
+                    fxCtx.arc(vx + 1.2, vy + 1.2, 2.2, 0, Math.PI * 2);
+                    fxCtx.fill();
+
+                    fxCtx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                    fxCtx.beginPath();
+                    fxCtx.arc(vx, vy, 1.8, 0, Math.PI * 2);
                     fxCtx.fill();
                   }
                   break;
                 }
-                acc += seg;
+                accDist += seg;
               }
             }
           }
@@ -638,18 +839,20 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         style={{ position: 'fixed', pointerEvents: 'none', zIndex: 6 }}
       />
 
-      {/* Kompaktowy panel sterowania Żywym Terenem (Dzień / Noc) */}
+      {/* Kompaktowy panel pod górnym paskiem — zero kolizji z lupą */}
       <div
         style={{
           position: 'fixed',
-          top: 16,
-          left: 16,
+          top: 62,
+          left: '50%',
+          transform: 'translateX(-50%)',
           zIndex: 45,
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
+          justifyContent: 'center',
           gap: 8,
-          padding: '7px 12px',
+          padding: '6px 12px',
           borderRadius: 999,
           background: nightMode ? 'rgba(8, 15, 32, 0.88)' : 'rgba(6, 46, 36, 0.86)',
           border: '1px solid rgba(110, 231, 183, 0.45)',
@@ -659,7 +862,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
           fontSize: 11.5,
           fontFamily: 'system-ui, sans-serif',
           boxShadow: '0 8px 20px rgba(0,0,0,0.28)',
-          maxWidth: '92vw',
+          maxWidth: '94vw',
         }}
       >
         <button
@@ -668,7 +871,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
           style={{
             border: 0,
             borderRadius: 999,
-            padding: '4px 10px',
+            padding: '3.5px 10px',
             background: enabled ? '#10b981' : 'rgba(255,255,255,0.16)',
             color: enabled ? '#022c22' : '#fff',
             fontWeight: 700,
@@ -685,7 +888,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
           style={{
             border: 0,
             borderRadius: 999,
-            padding: '4px 10px',
+            padding: '3.5px 10px',
             background: nightMode ? '#f59e0b' : 'rgba(255,255,255,0.16)',
             color: nightMode ? '#0f172a' : '#fff',
             fontWeight: 700,
