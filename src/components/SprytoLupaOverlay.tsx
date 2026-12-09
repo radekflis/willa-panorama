@@ -179,7 +179,7 @@ export default function SprytoLupaOverlay({
     const lensMap = new maplibregl.Map({
       container,
       center: [center.lng(), center.lat()],
-      zoom: Math.max(1, mainZoom - 0.5),
+      zoom: Math.max(0, mainZoom - 1),
       bearing: mainMap.getHeading() ?? 0,
       pitch: mainMap.getTilt() ?? 0,
       maxPitch: 85,
@@ -188,16 +188,8 @@ export default function SprytoLupaOverlay({
       fadeDuration: 0,
       style: {
         version: 8,
-        sources: {
-          imagery: {
-            type: 'raster',
-            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: 'Tiles &copy; Esri',
-          },
-        },
-        layers: [{ id: 'imagery', type: 'raster', source: 'imagery' }],
+        sources: {},
+        layers: [],
       },
     });
     let pluginHost: ReturnType<typeof createPluginHost> | undefined;
@@ -229,7 +221,7 @@ export default function SprytoLupaOverlay({
       const view = {
         lng: position.lng(),
         lat: position.lat(),
-        zoom: Math.max(1, zoom - 0.5),
+        zoom: Math.max(0, zoom - 1),
         bearing: mainMap.getHeading() ?? 0,
         pitch: mainMap.getTilt() ?? 0,
       };
