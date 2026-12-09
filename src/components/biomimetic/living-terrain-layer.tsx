@@ -1,17 +1,22 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import * as maplibregl from 'maplibre-gl';
 
-interface RoadPolyline {
-  kind: 'major' | 'minor';
-  coords: Array<[number, number]>;
-}
+type Pt = [number, number]; // [lat, lng]
 
-interface WeatherState {
-  windSpeedKmh: number;
-  windDirDeg: number;
-  cloudCover: number;
+interface TerrainPayload {
+  ok: boolean;
+  error?: string;
+  waterPolygons: Pt[][][];
+  forestPolygons: Pt[][];
+  sandPolygons: Pt[][];
+  roads: Array<{ kind: 'major' | 'minor'; points: Pt[] }>;
+  weather: {
+    windSpeedKmh: number;
+    windDirDeg: number;
+    cloudCover: number;
+    precipitation: number;
+  };
 }
 
 const VERT_SRC = `
@@ -70,18 +75,18 @@ vec4 over(vec3 col, float a, vec4 dst) {
   return vec4(col * ca + dst.rgb * (1.0 - ca), ca + dst.a * (1.0 - ca));
 }
 
-// Próbuje otoczenie piksela wody, aby wykryć dokładną odległość od linii brzegowej (zero szwów kafelków)
+// Binarny test suchego lądu wokół piksela wody (zero szwów między kafelkami)
 float sampleLandRing(vec2 uv, vec2 pxStep, float radPx) {
   float land = 0.0;
   float d = radPx * 0.7071;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(radPx, 0.0) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(-radPx, 0.0) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(0.0, radPx) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(0.0, -radPx) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(d, d) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(-d, d) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(d, -d) * pxStep, 0.0, 1.0)).r;
-  land += 1.0 - texture2D(u_mask, clamp(uv + vec2(-d, -d) * pxStep, 0.0, 1.0)).r;
+  land += step(texture2D(u_mask, clamp(uv + vec2(radPx, 0.0) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(-radPx, 0.0) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(0.0, radPx) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(0.0, -radPx) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(d, d) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(-d, d) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(d, -d) * pxStep, 0.0, 1.0)).r, 0.25);
+  land += step(texture2D(u_mask, clamp(uv + vec2(-d, -d) * pxStep, 0.0, 1.0)).r, 0.25);
   return land * 0.125;
 }
 
@@ -91,8 +96,8 @@ void main() {
   float mpp = max(0.12, u_metersPerPx);
   vec2 worldM = (fragCss - u_anchorPx) * mpp;
 
-  float waveScale = 1.0 / max(1.4, mpp * 12.0);
-  float windFactor = clamp(u_windSpeed / 18.0, 0.65, 2.3);
+  float waveScale = 1.0 / max(1.3, mpp * 11.0);
+  float windFactor = clamp(u_windSpeed / 16.0, 0.65, 2.3);
 
   vec2 wDir = normalize(u_windDir + vec2(0.0001, 0.0));
   vec2 crossDir = vec2(-wDir.y, wDir.x);
@@ -102,52 +107,53 @@ void main() {
   if (u_hasMask > 0.5) {
     vec4 m = texture2D(u_mask, v_uv);
     float waterMask = m.r;
+    float sandMask = m.g;
     float forestMask = m.b;
 
-    // 1. WODA: kierunkowe fale, refleksy słońca i przybój przy linii brzegowej
-    if (waterMask > 0.12) {
+    // 1. WODA: kierunkowe fale, refleksy słońca i piana dobijająca do brzegu
+    if (waterMask > 0.20) {
       vec2 wp = worldM * waveScale;
-      float n1 = fbm(wp * 0.30 - wDir * u_time * (0.45 + windFactor * 0.35));
-      float w1 = sin(dot(wp, wDir) * 1.25 - u_time * (1.85 + windFactor * 0.9) + n1 * 4.4);
-      float w2 = sin(dot(wp, normalize(wDir * 0.70 + crossDir * 0.71)) * 1.95 - u_time * (1.45 + windFactor * 0.7) + n1 * 3.1);
-      float w3 = sin(dot(wp, normalize(wDir * 0.62 - crossDir * 0.78)) * 2.85 - u_time * 2.25 + n1 * 2.3);
+      float n1 = fbm(wp * 0.30 - wDir * u_time * (0.48 + windFactor * 0.35));
+      float w1 = sin(dot(wp, wDir) * 1.30 - u_time * (1.9 + windFactor * 0.9) + n1 * 4.4);
+      float w2 = sin(dot(wp, normalize(wDir * 0.70 + crossDir * 0.71)) * 2.05 - u_time * (1.5 + windFactor * 0.7) + n1 * 3.1);
+      float w3 = sin(dot(wp, normalize(wDir * 0.62 - crossDir * 0.78)) * 2.95 - u_time * 2.3 + n1 * 2.3);
 
       float waveH = (w1 * 0.48 + w2 * 0.34 + w3 * 0.18) * 0.5 + 0.5;
-      float crest = smoothstep(0.50, 0.94, waveH);
+      float crest = smoothstep(0.50, 0.93, waveH);
       float sparkle = pow(waveH, 6.0);
 
-      vec3 dayWater = mix(vec3(0.08, 0.40, 0.60), vec3(0.78, 0.94, 1.0), crest);
+      vec3 dayWater = mix(vec3(0.06, 0.42, 0.64), vec3(0.80, 0.95, 1.0), crest);
       dayWater = mix(dayWater, vec3(1.0, 1.0, 1.0), sparkle);
-      vec3 nightWater = mix(vec3(0.05, 0.16, 0.34), vec3(0.48, 0.76, 0.98), crest);
-      nightWater = mix(nightWater, vec3(0.92, 0.97, 1.0), sparkle);
+      vec3 nightWater = mix(vec3(0.05, 0.17, 0.36), vec3(0.50, 0.78, 1.0), crest);
+      nightWater = mix(nightWater, vec3(0.94, 0.98, 1.0), sparkle);
 
       vec3 waterCol = mix(dayWater, nightWater, u_night);
-      float wAlpha = waterMask * (0.10 + crest * 0.28 + sparkle * mix(0.60, 0.40, u_night));
+      float wAlpha = waterMask * (0.10 + crest * 0.28 + sparkle * mix(0.62, 0.42, u_night));
       acc = over(waterCol, wAlpha, acc);
 
-      // Wykrywanie linii brzegowej (dwa pierścienie: bliski przybój + dalsza fala)
-      float landNear = sampleLandRing(v_uv, pxStep, 8.0);
-      float landFar = sampleLandRing(v_uv, pxStep, 22.0);
-      float shoreZone = clamp(landNear * 1.15 + landFar * 0.85, 0.0, 1.0);
+      // Przybój i biała piana wzdłuż linii brzegowej
+      float landNear = sampleLandRing(v_uv, pxStep, 7.0);
+      float landFar = sampleLandRing(v_uv, pxStep, 20.0);
+      float shoreZone = clamp(landNear * 1.2 + landFar * 0.85, 0.0, 1.0);
 
       if (shoreZone > 0.04) {
-        float nShore = fbm(wp * 0.75 - wDir * u_time * 0.50);
-        float surf1 = sin(shoreZone * 15.0 - u_time * (2.3 + windFactor * 0.7) + nShore * 4.2);
-        float surf2 = sin(shoreZone * 9.5 - u_time * (1.55 + windFactor * 0.5) + nShore * 3.0 + 1.9);
-        float foamCrest = smoothstep(0.22, 0.86, max(surf1, surf2 * 0.85));
-        float edgeKiss = smoothstep(0.28, 0.78, landNear) * (0.50 + 0.50 * nShore);
+        float nShore = fbm(wp * 0.80 - wDir * u_time * 0.55);
+        float surf1 = sin(shoreZone * 15.0 - u_time * (2.4 + windFactor * 0.7) + nShore * 4.2);
+        float surf2 = sin(shoreZone * 9.0 - u_time * (1.6 + windFactor * 0.5) + nShore * 3.0 + 1.8);
+        float foamCrest = smoothstep(0.20, 0.85, max(surf1, surf2 * 0.85));
+        float edgeKiss = smoothstep(0.22, 0.75, landNear) * (0.52 + 0.48 * nShore);
 
-        float foam = clamp(foamCrest * smoothstep(0.04, 0.30, shoreZone) * 0.92 + edgeKiss * 0.68, 0.0, 1.0);
-        vec3 foamCol = mix(vec3(0.97, 0.99, 1.0), vec3(0.62, 0.82, 0.98), u_night);
-        acc = over(foamCol, foam * mix(0.84, 0.48, u_night), acc);
+        float foam = clamp(foamCrest * smoothstep(0.04, 0.28, shoreZone) * 0.94 + edgeKiss * 0.72, 0.0, 1.0);
+        vec3 foamCol = mix(vec3(0.98, 0.99, 1.0), vec3(0.64, 0.84, 1.0), u_night);
+        acc = over(foamCol, foam * mix(0.86, 0.50, u_night), acc);
       }
     }
 
-    // 2. LASY, KRZEWY I TRAWY: organiczne fale wiatru przesuwające się po koronach
-    if (forestMask > 0.12 && waterMask < 0.25) {
+    // 2. LASY, KRZEWY I TRAWY: organiczne fale wiatru po koronach
+    if (forestMask > 0.15 && waterMask < 0.25) {
       vec2 fp = worldM * (waveScale * 0.55);
-      float gust = fbm(fp * 0.24 - wDir * u_time * (0.78 + windFactor * 1.1));
-      float canopy = fbm(fp * 1.25 + wDir * sin(u_time * 1.6 + gust * 4.2) * 0.65);
+      float gust = fbm(fp * 0.24 - wDir * u_time * (0.82 + windFactor * 1.1));
+      float canopy = fbm(fp * 1.25 + wDir * sin(u_time * 1.65 + gust * 4.2) * 0.65);
       float waveLight = smoothstep(0.44, 0.78, gust * 0.60 + canopy * 0.40);
       float waveDark = smoothstep(0.46, 0.18, gust * 0.68 + canopy * 0.32);
 
@@ -157,13 +163,22 @@ void main() {
       acc = over(sunLeaf, forestMask * waveLight * mix(0.28, 0.12, u_night), acc);
       acc = over(shadeLeaf, forestMask * waveDark * mix(0.22, 0.09, u_night), acc);
     }
+
+    // 3. PUSTYNIE I WYDMY: smugi rozwiewanego piasku
+    if (sandMask > 0.15 && waterMask < 0.25) {
+      vec2 dp = worldM * (waveScale * 0.45);
+      float drift = fbm(vec2(dot(dp, wDir) * 0.25 - u_time * 1.35, dot(dp, crossDir) * 1.2));
+      float wisp = smoothstep(0.54, 0.86, drift);
+      vec3 sandCol = mix(vec3(0.95, 0.86, 0.68), vec3(0.42, 0.38, 0.32), u_night);
+      acc = over(sandCol, sandMask * wisp * mix(0.28, 0.10, u_night), acc);
+    }
   }
 
-  // 3. CIENIE CHMUR 3D: działają zawsze od 1. klatki zgodnie z wiatrem
-  float cloudCellM = max(110.0, mpp * 360.0);
-  float cField = fbm((worldM / cloudCellM) - wDir * u_time * (0.055 + windFactor * 0.042));
-  float cShadow = smoothstep(0.44, 0.78, cField) * mix(0.18, 0.34, clamp(u_cloudCover, 0.28, 1.0));
-  cShadow *= (1.0 - u_night * 0.72);
+  // 4. CIENIE CHMUR 3D: płyną zgodnie z kierunkiem wiatru
+  float cloudCellM = max(120.0, mpp * 380.0);
+  float cField = fbm((worldM / cloudCellM) - wDir * u_time * (0.052 + windFactor * 0.04));
+  float cShadow = smoothstep(0.46, 0.80, cField) * mix(0.15, 0.28, clamp(u_cloudCover, 0.25, 1.0));
+  cShadow *= (1.0 - u_night * 0.75);
 
   if (cShadow > 0.005) {
     acc = over(vec3(0.02, 0.05, 0.12), cShadow, acc);
@@ -186,88 +201,30 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string) {
   return sh;
 }
 
-function buildMaskStyle(tiles: string[], maxzoom: number): maplibregl.StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      openmaptiles: {
-        type: 'vector',
-        tiles,
-        minzoom: 0,
-        maxzoom,
-      },
-    },
-    layers: [
-      {
-        id: 'bg',
-        type: 'background',
-        paint: { 'background-color': '#000000' },
-      },
-      {
-        id: 'forest-cover',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'landcover',
-        filter: ['in', 'class', 'wood', 'grass', 'farmland'],
-        paint: { 'fill-color': '#0000ff', 'fill-opacity': 1 },
-      },
-      {
-        id: 'forest-park',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'park',
-        paint: { 'fill-color': '#0000ff', 'fill-opacity': 0.9 },
-      },
-      {
-        id: 'water-fill',
-        type: 'fill',
-        source: 'openmaptiles',
-        'source-layer': 'water',
-        paint: { 'fill-color': '#ff0000', 'fill-opacity': 1 },
-      },
-      {
-        id: 'roads-major',
-        type: 'line',
-        source: 'openmaptiles',
-        'source-layer': 'transportation',
-        filter: ['in', 'class', 'motorway', 'trunk', 'primary', 'secondary', 'tertiary'],
-        paint: { 'line-color': '#000000', 'line-opacity': 0.001, 'line-width': 1 },
-      },
-      {
-        id: 'roads-minor',
-        type: 'line',
-        source: 'openmaptiles',
-        'source-layer': 'transportation',
-        filter: ['in', 'class', 'minor', 'service'],
-        paint: { 'line-color': '#000000', 'line-opacity': 0.001, 'line-width': 1 },
-      },
-    ],
-  };
-}
-
 export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
-  const maskHostRef = useRef<HTMLDivElement | null>(null);
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
   const [enabled, setEnabled] = useState(true);
   const [nightMode, setNightMode] = useState(false);
-  const [status, setStatus] = useState('Start silnika...');
+  const [status, setStatus] = useState('Pobieranie wektorów...');
 
   const enabledRef = useRef(enabled);
   const nightRef = useRef(nightMode);
   enabledRef.current = enabled;
   nightRef.current = nightMode;
 
-  const weatherRef = useRef<WeatherState>({
-    windSpeedKmh: 14,
-    windDirDeg: 250,
-    cloudCover: 0.45,
+  const dataRef = useRef<TerrainPayload>({
+    ok: false,
+    waterPolygons: [],
+    forestPolygons: [],
+    sandPolygons: [],
+    roads: [],
+    weather: { windSpeedKmh: 12, windDirDeg: 250, cloudCover: 0.45, precipitation: 0 },
   });
-  const roadsRef = useRef<RoadPolyline[]>([]);
 
-  // Natywna izolacja dotyku na panelu sterowania (omija globalne nasłuchy lupy na iPadOS)
+  // Natywna izolacja dotyku na pasku sterowania (Safari iPadOS)
   useEffect(() => {
     const el = panelRef.current;
     if (!el) return;
@@ -286,7 +243,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     };
   }, []);
 
-  // Gradacja fotograficzna Dzień / Noc na Google Maps
+  // Fotograficzna gradacja Dzień / Noc na Google Maps
   useEffect(() => {
     if (!map) return;
     const div = map.getDiv();
@@ -303,25 +260,34 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
 
   useEffect(() => {
     if (!map) return;
-    const maskHost = maskHostRef.current;
     const glCanvas = glCanvasRef.current;
     const fxCanvas = fxCanvasRef.current;
-    if (!maskHost || !glCanvas || !fxCanvas) return;
+    if (!glCanvas || !fxCanvas) return;
 
     let cancelled = false;
     const mapDiv = map.getDiv();
     const fxCtx = fxCanvas.getContext('2d');
-    const mask2d = document.createElement('canvas');
-    const mask2dCtx = mask2d.getContext('2d');
+    const maskCanvas = document.createElement('canvas');
+    const maskCtx = maskCanvas.getContext('2d');
 
     let cssW = Math.max(1, window.innerWidth);
     let cssH = Math.max(1, window.innerHeight);
-    let anchorLngLat: [number, number] = [16.615, 50.967];
-    let maskReady = false;
-    let maskMap: maplibregl.Map | null = null;
-    let lastMaskCopy = 0;
+    let maskDirty = true;
+    let hasMask = false;
+    let anchorLatLng = new google.maps.LatLng(50.967, 16.615);
 
-    // 1. Inicjalizacja WebGL1 (rusza natychmiast — chmury 3D bez czekania na sieć)
+    // Natywny OverlayView Google Maps -> dokładna projekcja 1:1 bez drugiego MapLibre
+    const overlay = new google.maps.OverlayView();
+    overlay.onAdd = () => {
+      maskDirty = true;
+    };
+    overlay.draw = () => {
+      maskDirty = true;
+    };
+    overlay.onRemove = () => {};
+    overlay.setMap(map);
+
+    // Jeden lekki kontekst WebGL1 (100% kompatybilny z iPadOS Safari)
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
@@ -389,37 +355,11 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       }
     }
 
-    const syncCamera = () => {
-      if (!maskMap) return;
-      const c = map.getCenter();
-      const z = map.getZoom();
-      if (!c || z === undefined) return;
-      maskMap.jumpTo({
-        center: [c.lng(), c.lat()],
-        zoom: Math.max(0, z - 1),
-        bearing: map.getHeading() ?? 0,
-        pitch: map.getTilt() ?? 0,
-      });
-      lastMaskCopy = 0;
-    };
-
     const syncSize = () => {
       const rect = mapDiv.getBoundingClientRect();
       cssW = Math.max(1, Math.floor(rect.width));
       cssH = Math.max(1, Math.floor(rect.height));
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-
-      maskHost.style.left = `${rect.left}px`;
-      maskHost.style.top = `${rect.top}px`;
-      maskHost.style.width = `${cssW}px`;
-      maskHost.style.height = `${cssH}px`;
-      if (maskMap) {
-        maskMap.resize();
-        syncCamera();
-      }
-
-      mask2d.width = Math.max(2, Math.floor(cssW * 0.5));
-      mask2d.height = Math.max(2, Math.floor(cssH * 0.5));
 
       glCanvas.style.left = `${rect.left}px`;
       glCanvas.style.top = `${rect.top}px`;
@@ -434,156 +374,178 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       fxCanvas.style.height = `${cssH}px`;
       fxCanvas.width = Math.floor(cssW * dpr);
       fxCanvas.height = Math.floor(cssH * dpr);
+
+      maskCanvas.width = Math.max(2, Math.floor(cssW * 0.5));
+      maskCanvas.height = Math.max(2, Math.floor(cssH * 0.5));
+      maskDirty = true;
     };
     syncSize();
     window.addEventListener('resize', syncSize);
 
-    const extractFeatures = () => {
-      if (!maskMap || !maskMap.isStyleLoaded()) return;
-      maskReady = true;
-      lastMaskCopy = 0;
+    // Pobieranie rozpakowanych wektorów OpenFreeMap + pogody z naszego API
+    let fetchAbort: AbortController | null = null;
+    let fetchTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastKey = '';
 
-      const waterCount = maskMap.queryRenderedFeatures(undefined, { layers: ['water-fill'] }).length;
-      const forestCount = maskMap.queryRenderedFeatures(undefined, { layers: ['forest-cover', 'forest-park'] }).length;
-      const roadFeatures = maskMap.queryRenderedFeatures(undefined, { layers: ['roads-major', 'roads-minor'] });
+    const scheduleFetch = () => {
+      if (fetchTimer) clearTimeout(fetchTimer);
+      fetchTimer = setTimeout(async () => {
+        const bounds = map.getBounds();
+        const zoom = map.getZoom() ?? 12;
+        if (!bounds) return;
 
-      const extracted: RoadPolyline[] = [];
-      for (let i = 0; i < roadFeatures.length && extracted.length < 90; i++) {
-        const f = roadFeatures[i];
-        const kind: 'major' | 'minor' = f.layer.id === 'roads-major' ? 'major' : 'minor';
-        const geom = f.geometry;
-        if (geom.type === 'LineString' && geom.coordinates.length >= 2) {
-          extracted.push({
-            kind,
-            coords: geom.coordinates.map((pt: number[]) => [pt[0], pt[1]] as [number, number]),
-          });
-        } else if (geom.type === 'MultiLineString') {
-          for (const line of geom.coordinates) {
-            if (line.length >= 2 && extracted.length < 90) {
-              extracted.push({
-                kind,
-                coords: line.map((pt: number[]) => [pt[0], pt[1]] as [number, number]),
-              });
-            }
-          }
-        }
-      }
-      roadsRef.current = extracted;
+        const ne = bounds.getNorthEast();
+        const sw = bounds.getSouthWest();
+        const key = `${sw.lat().toFixed(3)},${sw.lng().toFixed(3)},${ne.lat().toFixed(3)},${ne.lng().toFixed(3)},${Math.round(zoom)}`;
+        if (key === lastKey && dataRef.current.ok) return;
 
-      const wKmh = Math.round(weatherRef.current.windSpeedKmh);
-      if (!cancelled) {
-        setStatus(`💨 ${wKmh} km/h · 🌊 ${waterCount} · 🌲 ${forestCount} · 🛣 ${extracted.length}`);
-      }
-    };
+        const c = bounds.getCenter();
+        anchorLatLng = new google.maps.LatLng(
+          Math.round(c.lat() * 100) / 100,
+          Math.round(c.lng() * 100) / 100
+        );
 
-    // 2. Asynchroniczne pobranie TileJSON OpenFreeMap + inicjalizacja maskMap z czytelną diagnostyką
-    async function initVectorMask() {
-      try {
-        setStatus('Łączę wektory OpenFreeMap...');
-        const res = await fetch('https://tiles.openfreemap.org/planet');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const tj = await res.json();
-        const tiles: string[] = Array.isArray(tj?.tiles) && tj.tiles.length > 0 ? tj.tiles : [];
-        const maxzoom = Number.isFinite(Number(tj?.maxzoom)) ? Number(tj.maxzoom) : 14;
-        if (tiles.length === 0) throw new Error('Brak URL kafelków');
-        if (cancelled) return;
+        fetchAbort?.abort();
+        fetchAbort = new AbortController();
 
-        const initCenter = map!.getCenter();
-        const initZoom = map!.getZoom() ?? 12;
-
-        const m = new maplibregl.Map({
-          container: maskHost!,
-          style: buildMaskStyle(tiles, maxzoom),
-          center: initCenter ? [initCenter.lng(), initCenter.lat()] : [16.615, 50.967],
-          zoom: Math.max(0, initZoom - 1),
-          bearing: map!.getHeading() ?? 0,
-          pitch: map!.getTilt() ?? 0,
-          interactive: false,
-          attributionControl: false,
-          fadeDuration: 0,
-          pixelRatio: 1,
-          canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false },
-        });
-        maskMap = m;
-
-        m.on('error', (ev) => {
-          const msg = ev?.error?.message || 'Błąd MapLibre';
-          console.warn('LivingTerrain maskMap error:', msg);
-          if (!cancelled && !maskReady) setStatus(`Wektory: ${msg.slice(0, 32)}`);
-        });
-        m.on('load', extractFeatures);
-        m.on('idle', extractFeatures);
-        m.on('sourcedata', (ev) => {
-          if (ev.isSourceLoaded) {
-            maskReady = true;
-            lastMaskCopy = 0;
-          }
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Błąd sieci';
-        if (!cancelled) {
-          setStatus(`💨 ${Math.round(weatherRef.current.windSpeedKmh)} km/h · Chmury (${msg})`);
-        }
-      }
-    }
-    void initVectorMask();
-
-    // 3. Pogoda z Open-Meteo (niezależnie od wektorów)
-    let weatherTimer: ReturnType<typeof setTimeout> | null = null;
-    let lastWeatherKey = '';
-    const fetchWeather = () => {
-      if (weatherTimer) clearTimeout(weatherTimer);
-      weatherTimer = setTimeout(async () => {
-        const c = map.getCenter();
-        if (!c) return;
-        anchorLngLat = [Math.round(c.lng() * 100) / 100, Math.round(c.lat() * 100) / 100];
-        const key = `${c.lat().toFixed(2)},${c.lng().toFixed(2)}`;
-        if (key === lastWeatherKey) return;
-        lastWeatherKey = key;
         try {
-          const res = await fetch(
-            `https://api.open-meteo.com/v1/forecast?latitude=${c.lat().toFixed(4)}&longitude=${c.lng().toFixed(4)}&current=wind_speed_10m,wind_direction_10m,cloud_cover`
+          const res = await fetch('/api/sprytolupa/terrain-vectors', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: fetchAbort.signal,
+            body: JSON.stringify({
+              south: sw.lat(),
+              west: sw.lng(),
+              north: ne.lat(),
+              east: ne.lng(),
+              zoom,
+            }),
+          });
+          if (!res.ok) throw new Error(`API ${res.status}`);
+          const payload = (await res.json()) as TerrainPayload;
+          if (cancelled || fetchAbort.signal.aborted) return;
+
+          dataRef.current = payload;
+          hasMask = payload.ok;
+          maskDirty = true;
+          if (payload.ok) lastKey = key;
+
+          const wKmh = Math.round(payload.weather.windSpeedKmh);
+          setStatus(
+            payload.ok
+              ? `💨 ${wKmh} km/h · 🌊 ${payload.waterPolygons.length} · 🌲 ${payload.forestPolygons.length} · 🛣 ${payload.roads.length}`
+              : `💨 ${wKmh} km/h · Chmury (${payload.error || 'brak danych'})`
           );
-          if (!res.ok) return;
-          const json = await res.json();
-          const cur = json?.current || {};
-          weatherRef.current = {
-            windSpeedKmh: Number.isFinite(Number(cur.wind_speed_10m)) ? Number(cur.wind_speed_10m) : 14,
-            windDirDeg: Number.isFinite(Number(cur.wind_direction_10m)) ? Number(cur.wind_direction_10m) : 250,
-            cloudCover: Number.isFinite(Number(cur.cloud_cover)) ? Number(cur.cloud_cover) / 100 : 0.45,
-          };
-          if (maskReady) {
-            extractFeatures();
-          } else if (!cancelled) {
-            setStatus(`💨 ${Math.round(weatherRef.current.windSpeedKmh)} km/h · Chmury 3D · ładowanie mapy...`);
-          }
-        } catch {
-          // Zachowujemy domyślny wiatr
+        } catch (err) {
+          if (fetchAbort?.signal.aborted || cancelled) return;
+          const msg = err instanceof Error ? err.message : 'sieć';
+          setStatus(`Chmury 3D · ${msg}`);
         }
-      }, 250);
+      }, 280);
     };
 
     const gListeners = [
-      map.addListener('bounds_changed', syncCamera),
-      map.addListener('center_changed', syncCamera),
-      map.addListener('zoom_changed', syncCamera),
-      map.addListener('heading_changed', syncCamera),
-      map.addListener('tilt_changed', syncCamera),
+      map.addListener('bounds_changed', () => {
+        maskDirty = true;
+      }),
+      map.addListener('center_changed', () => {
+        maskDirty = true;
+      }),
+      map.addListener('zoom_changed', () => {
+        maskDirty = true;
+      }),
       map.addListener('idle', () => {
-        syncCamera();
-        fetchWeather();
-        setTimeout(extractFeatures, 220);
+        maskDirty = true;
+        scheduleFetch();
       }),
     ];
-    fetchWeather();
+    scheduleFetch();
 
-    // 4. Pętla 60 FPS: WebGL Shader + ruch na drogach
+    // Rasteryzacja wektorów do maski RGB (R=woda, G=piasek, B=lasy/łąki)
+    const redrawMask = () => {
+      if (!maskCtx || !gl || !maskTex) return;
+      const proj = overlay.getProjection();
+      if (!proj) return;
+
+      const mw = maskCanvas.width;
+      const mh = maskCanvas.height;
+      const sx = mw / cssW;
+      const sy = mh / cssH;
+
+      maskCtx.globalCompositeOperation = 'source-over';
+      maskCtx.fillStyle = '#000000';
+      maskCtx.fillRect(0, 0, mw, mh);
+
+      // Sumowanie niezależnych kanałów RGB
+      maskCtx.globalCompositeOperation = 'lighter';
+
+      const { waterPolygons, forestPolygons, sandPolygons } = dataRef.current;
+
+      // B: lasy, łąki, krzewy
+      if (forestPolygons.length > 0) {
+        maskCtx.fillStyle = 'rgb(0, 0, 255)';
+        for (const poly of forestPolygons) {
+          maskCtx.beginPath();
+          for (let i = 0; i < poly.length; i++) {
+            const px = proj.fromLatLngToContainerPixel(new google.maps.LatLng(poly[i][0], poly[i][1]));
+            if (!px) continue;
+            if (i === 0) maskCtx.moveTo(px.x * sx, px.y * sy);
+            else maskCtx.lineTo(px.x * sx, px.y * sy);
+          }
+          maskCtx.closePath();
+          maskCtx.fill();
+        }
+      }
+
+      // G: pustynie / piasek
+      if (sandPolygons.length > 0) {
+        maskCtx.fillStyle = 'rgb(0, 255, 0)';
+        for (const poly of sandPolygons) {
+          maskCtx.beginPath();
+          for (let i = 0; i < poly.length; i++) {
+            const px = proj.fromLatLngToContainerPixel(new google.maps.LatLng(poly[i][0], poly[i][1]));
+            if (!px) continue;
+            if (i === 0) maskCtx.moveTo(px.x * sx, px.y * sy);
+            else maskCtx.lineTo(px.x * sx, px.y * sy);
+          }
+          maskCtx.closePath();
+          maskCtx.fill();
+        }
+      }
+
+      // R: woda (obsługa wysp przez evenodd + uszczelnienie krawędzi kafelków 1.5px)
+      if (waterPolygons.length > 0) {
+        maskCtx.fillStyle = 'rgb(255, 0, 0)';
+        maskCtx.strokeStyle = 'rgb(255, 0, 0)';
+        maskCtx.lineWidth = 1.6;
+        for (const rings of waterPolygons) {
+          maskCtx.beginPath();
+          for (const ring of rings) {
+            for (let i = 0; i < ring.length; i++) {
+              const px = proj.fromLatLngToContainerPixel(new google.maps.LatLng(ring[i][0], ring[i][1]));
+              if (!px) continue;
+              if (i === 0) maskCtx.moveTo(px.x * sx, px.y * sy);
+              else maskCtx.lineTo(px.x * sx, px.y * sy);
+            }
+            maskCtx.closePath();
+          }
+          maskCtx.fill('evenodd');
+          maskCtx.stroke();
+        }
+      }
+
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, maskTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, maskCanvas);
+      maskDirty = false;
+    };
+
+    // Pętla 60 FPS: WebGL Shader + ruch na drogach
     let raf = 0;
     const t0 = performance.now();
 
     const frame = () => {
-      const nowMs = performance.now();
-      const now = (nowMs - t0) * 0.001;
+      const now = (performance.now() - t0) * 0.001;
       const isEnabled = enabledRef.current;
       const isNight = nightRef.current;
 
@@ -598,30 +560,19 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         return;
       }
 
+      const proj = overlay.getProjection();
       const zoom = map.getZoom() ?? 12;
       const center = map.getCenter();
       const lat = center ? center.lat() : 50.967;
       const metersPerPx = (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
 
-      // Bezpieczny transfer maski z MapLibre przez 2D Canvas -> WebGL (100% iPadOS Safari proof)
-      if (gl && program && maskTex) {
-        let hasMask = 0.0;
-        if (maskMap && maskReady && mask2dCtx) {
-          const mCanvas = maskMap.getCanvas();
-          if (mCanvas && mCanvas.width > 0 && mCanvas.height > 0) {
-            if (nowMs - lastMaskCopy > 48) {
-              mask2dCtx.drawImage(mCanvas, 0, 0, mask2d.width, mask2d.height);
-              gl.activeTexture(gl.TEXTURE0);
-              gl.bindTexture(gl.TEXTURE_2D, maskTex);
-              gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask2d);
-              lastMaskCopy = nowMs;
-            }
-            hasMask = 1.0;
-          }
-        }
+      if (maskDirty && proj && hasMask) {
+        redrawMask();
+      }
 
-        const aPx = maskMap ? maskMap.project(anchorLngLat) : { x: cssW * 0.5, y: cssH * 0.5 };
-        const w = weatherRef.current;
+      if (gl && program && maskTex) {
+        const aPx = proj ? proj.fromLatLngToContainerPixel(anchorLatLng) : null;
+        const w = dataRef.current.weather;
         const rad = ((w.windDirDeg + 180) * Math.PI) / 180;
 
         gl.viewport(0, 0, glCanvas.width, glCanvas.height);
@@ -632,9 +583,9 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, maskTex);
         gl.uniform1i(uniforms.u_mask, 0);
-        gl.uniform1f(uniforms.u_hasMask, hasMask);
+        gl.uniform1f(uniforms.u_hasMask, hasMask ? 1.0 : 0.0);
         gl.uniform2f(uniforms.u_cssRes, cssW, cssH);
-        gl.uniform2f(uniforms.u_anchorPx, aPx.x, aPx.y);
+        gl.uniform2f(uniforms.u_anchorPx, aPx ? aPx.x : cssW * 0.5, aPx ? aPx.y : cssH * 0.5);
         gl.uniform1f(uniforms.u_metersPerPx, metersPerPx);
         gl.uniform1f(uniforms.u_time, now);
         gl.uniform2f(uniforms.u_windDir, Math.sin(rad), -Math.cos(rad));
@@ -645,14 +596,14 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // Ruch na prawdziwych drogach OSM (Dzień: subtelne punkty, Noc: światła reflektorów)
-      if (fxCtx && maskMap && maskReady) {
+      // Animacja pojazdów / świateł po prawdziwych drogach OSM
+      if (fxCtx && proj && hasMask) {
         const dpr = fxCanvas.width / cssW;
         fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
         fxCtx.save();
         fxCtx.scale(dpr, dpr);
 
-        const roads = roadsRef.current;
+        const roads = dataRef.current.roads;
         if (roads.length > 0 && zoom >= 12) {
           for (let rIdx = 0; rIdx < roads.length; rIdx++) {
             const road = roads[rIdx];
@@ -660,13 +611,16 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
 
             const pts: Array<{ x: number; y: number }> = [];
             let totalLen = 0;
-            for (let i = 0; i < road.coords.length; i++) {
-              const p = maskMap.project(road.coords[i]);
+            for (let i = 0; i < road.points.length; i++) {
+              const p = proj.fromLatLngToContainerPixel(
+                new google.maps.LatLng(road.points[i][0], road.points[i][1])
+              );
+              if (!p) continue;
               if (pts.length > 0) {
                 const prev = pts[pts.length - 1];
                 totalLen += Math.hypot(p.x - prev.x, p.y - prev.y);
               }
-              pts.push(p);
+              pts.push({ x: p.x, y: p.y });
             }
             if (pts.length < 2 || totalLen < 24) continue;
 
@@ -738,31 +692,16 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
-      if (weatherTimer) clearTimeout(weatherTimer);
+      if (fetchTimer) clearTimeout(fetchTimer);
+      fetchAbort?.abort();
       window.removeEventListener('resize', syncSize);
       gListeners.forEach((l) => google.maps.event.removeListener(l));
-      maskMap?.remove();
+      overlay.setMap(null);
     };
   }, [map]);
 
   return (
     <>
-      {/* Pełnowymiarowy kontener maski OpenFreeMap (nad tłem <main>, by Safari go nie usypiało) */}
-      <div
-        ref={maskHostRef}
-        aria-hidden="true"
-        style={{
-          position: 'fixed',
-          left: 0,
-          top: 0,
-          width: '100vw',
-          height: '100vh',
-          pointerEvents: 'none',
-          opacity: 0.002,
-          zIndex: 1,
-        }}
-      />
-
       <canvas
         ref={glCanvasRef}
         aria-hidden="true"
@@ -774,7 +713,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         style={{ position: 'fixed', pointerEvents: 'none', zIndex: 6 }}
       />
 
-      {/* Panel sterowania z natywną izolacją dotyku (zIndex: 999) */}
       <div
         ref={panelRef}
         style={{
