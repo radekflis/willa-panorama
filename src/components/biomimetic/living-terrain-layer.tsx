@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 type Pt = [number, number]; // [lat, lng]
+type GenieMode = 'drone' | 'walk' | 'whatif';
 
 interface TerrainPayload {
   ok: boolean;
@@ -75,7 +76,6 @@ vec4 over(vec3 col, float a, vec4 dst) {
   return vec4(col * ca + dst.rgb * (1.0 - ca), ca + dst.a * (1.0 - ca));
 }
 
-// Binarny test suchego lądu wokół piksela wody (zero szwów między kafelkami)
 float sampleLandRing(vec2 uv, vec2 pxStep, float radPx) {
   float land = 0.0;
   float d = radPx * 0.7071;
@@ -110,7 +110,6 @@ void main() {
     float sandMask = m.g;
     float forestMask = m.b;
 
-    // 1. WODA: kierunkowe fale, refleksy słońca i piana dobijająca do brzegu
     if (waterMask > 0.20) {
       vec2 wp = worldM * waveScale;
       float n1 = fbm(wp * 0.30 - wDir * u_time * (0.48 + windFactor * 0.35));
@@ -131,7 +130,6 @@ void main() {
       float wAlpha = waterMask * (0.10 + crest * 0.28 + sparkle * mix(0.62, 0.42, u_night));
       acc = over(waterCol, wAlpha, acc);
 
-      // Przybój i biała piana wzdłuż linii brzegowej
       float landNear = sampleLandRing(v_uv, pxStep, 7.0);
       float landFar = sampleLandRing(v_uv, pxStep, 20.0);
       float shoreZone = clamp(landNear * 1.2 + landFar * 0.85, 0.0, 1.0);
@@ -149,7 +147,6 @@ void main() {
       }
     }
 
-    // 2. LASY, KRZEWY I TRAWY: organiczne fale wiatru po koronach
     if (forestMask > 0.15 && waterMask < 0.25) {
       vec2 fp = worldM * (waveScale * 0.55);
       float gust = fbm(fp * 0.24 - wDir * u_time * (0.82 + windFactor * 1.1));
@@ -164,7 +161,6 @@ void main() {
       acc = over(shadeLeaf, forestMask * waveDark * mix(0.22, 0.09, u_night), acc);
     }
 
-    // 3. PUSTYNIE I WYDMY: smugi rozwiewanego piasku
     if (sandMask > 0.15 && waterMask < 0.25) {
       vec2 dp = worldM * (waveScale * 0.45);
       float drift = fbm(vec2(dot(dp, wDir) * 0.25 - u_time * 1.35, dot(dp, crossDir) * 1.2));
@@ -174,7 +170,6 @@ void main() {
     }
   }
 
-  // 4. CIENIE CHMUR 3D: płyną zgodnie z kierunkiem wiatru
   float cloudCellM = max(120.0, mpp * 380.0);
   float cField = fbm((worldM / cloudCellM) - wDir * u_time * (0.052 + windFactor * 0.04));
   float cShadow = smoothstep(0.46, 0.80, cField) * mix(0.15, 0.28, clamp(u_cloudCover, 0.25, 1.0));
@@ -201,14 +196,115 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string) {
   return sh;
 }
 
-export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
+function compassDirection(deg: number): string {
+  const dirs = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  return dirs[idx];
+}
+
+function buildGeniePrompt(
+  mode: GenieMode,
+  coords: { lat: number; lng: number; zoom: number },
+  weather: TerrainPayload['weather'],
+  isNight: boolean
+): string {
+  const windKmh = Math.round(weather.windSpeedKmh);
+  const windFrom = compassDirection(weather.windDirDeg);
+  const skyDesc =
+    weather.cloudCover > 0.7
+      ? 'soft overcast daylight with diffused shadows'
+      : weather.cloudCover > 0.35
+      ? 'crisp natural sunlight with drifting cloud shadows across the landscape'
+      : 'clear crisp natural sunlight with sharp reflections';
+  const lighting = isNight
+    ? 'twilight blue-hour transitioning to night, warm distant village and road lights reflecting gently on water'
+    : skyDesc;
+
+  const baseGrounding =
+    `Photorealistic real-world aerial environment strictly grounded in the reference satellite image ` +
+    `(location ${coords.lat.toFixed(4)}N, ${coords.lng.toFixed(4)}E). ` +
+    `Preserve exact shoreline geometry, water bodies, embankments, roads, buildings, and tree lines from the reference image without inventing fantasy structures. ` +
+    `Lighting: ${lighting}. ` +
+    `Live physics: steady ${windKmh} km/h breeze blowing from the ${windFrom}, creating fine directional ripples and gentle shoreline waves lapping against the bank, subtle swaying of tree canopies and tall grass.`;
+
+  if (mode === 'drone') {
+    return (
+      `${baseGrounding} ` +
+      `Camera: smooth, stabilized cinematic drone flight starting from the exact 45-degree oblique perspective of the reference image, allowing slow forward glide and gentle banking over the water and shoreline. ` +
+      `Ambient audio: realistic outdoor breeze, soft lapping water against the shore, distant rustling leaves, no music.`
+    );
+  }
+
+  if (mode === 'walk') {
+    return (
+      `${baseGrounding} ` +
+      `Camera: smooth first-person human eye-level exploration starting on the shoreline path visible in the reference image, walking freely along the embankment and trees with natural depth, gravel texture, and realistic water reflections. ` +
+      `Ambient audio: footsteps on natural ground, wind in the trees, gentle waves lapping nearby, distant birds, no music.`
+    );
+  }
+
+  return (
+    `${baseGrounding} ` +
+    `Camera: stabilized low-altitude inspection drone for real-estate and land-investment scouting. ` +
+    `Keep the terrain hyper-realistic and physically consistent so the viewer can interactively test live weather shifts, golden-hour sun angles, and subtle modern architectural or solar energy additions along the land parcel. ` +
+    `Ambient audio: natural outdoor wind and subtle water ambience, no music.`
+  );
+}
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback poniżej dla Safari iPadOS
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+export function LivingTerrainLayer({
+  map,
+  onCleanCaptureChange,
+}: {
+  map: google.maps.Map | null;
+  onCleanCaptureChange?: (clean: boolean) => void;
+}) {
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const cleanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [enabled, setEnabled] = useState(true);
+  // Domyślnie OFF, aby czysty satelita Google był gotowy do pracy i zrzutów pod Genie
+  const [enabled, setEnabled] = useState(false);
   const [nightMode, setNightMode] = useState(false);
-  const [status, setStatus] = useState('Pobieranie wektorów...');
+  const [status, setStatus] = useState('Satelita · Open-Meteo');
+  const [genieOpen, setGenieOpen] = useState(false);
+  const [genieMode, setGenieMode] = useState<GenieMode>('drone');
+  const [cleanCapture, setCleanCapture] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [viewCoords, setViewCoords] = useState({ lat: 50.967, lng: 16.615, zoom: 16 });
+  const [liveWeather, setLiveWeather] = useState<TerrainPayload['weather']>({
+    windSpeedKmh: 12,
+    windDirDeg: 250,
+    cloudCover: 0.45,
+    precipitation: 0,
+  });
 
   const enabledRef = useRef(enabled);
   const nightRef = useRef(nightMode);
@@ -241,7 +337,33 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       el.removeEventListener('touchstart', stopNative);
       el.removeEventListener('touchend', stopNative);
     };
-  }, []);
+  }, [cleanCapture]);
+
+  // Natywna izolacja dotyku w modalu Portal Genie
+  useEffect(() => {
+    const el = modalRef.current;
+    if (!el) return;
+    const stopNative = (ev: Event) => {
+      ev.stopPropagation();
+    };
+    el.addEventListener('pointerdown', stopNative);
+    el.addEventListener('pointerup', stopNative);
+    el.addEventListener('touchstart', stopNative);
+    el.addEventListener('touchend', stopNative);
+    return () => {
+      el.removeEventListener('pointerdown', stopNative);
+      el.removeEventListener('pointerup', stopNative);
+      el.removeEventListener('touchstart', stopNative);
+      el.removeEventListener('touchend', stopNative);
+    };
+  }, [genieOpen, cleanCapture]);
+
+  useEffect(() => {
+    return () => {
+      if (cleanTimerRef.current) clearTimeout(cleanTimerRef.current);
+      onCleanCaptureChange?.(false);
+    };
+  }, [onCleanCaptureChange]);
 
   // Fotograficzna gradacja Dzień / Noc na Google Maps
   useEffect(() => {
@@ -276,7 +398,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     let hasMask = false;
     let anchorLatLng = new google.maps.LatLng(50.967, 16.615);
 
-    // Natywny OverlayView Google Maps -> dokładna projekcja 1:1 bez drugiego MapLibre
     const overlay = new google.maps.OverlayView();
     overlay.onAdd = () => {
       maskDirty = true;
@@ -287,7 +408,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     overlay.onRemove = () => {};
     overlay.setMap(map);
 
-    // Jeden lekki kontekst WebGL1 (100% kompatybilny z iPadOS Safari)
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
@@ -382,7 +502,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     syncSize();
     window.addEventListener('resize', syncSize);
 
-    // Pobieranie rozpakowanych wektorów OpenFreeMap + pogody z naszego API
     let fetchAbort: AbortController | null = null;
     let fetchTimer: ReturnType<typeof setTimeout> | null = null;
     let lastKey = '';
@@ -394,12 +513,16 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         const zoom = map.getZoom() ?? 12;
         if (!bounds) return;
 
+        const c = bounds.getCenter();
+        if (!cancelled) {
+          setViewCoords({ lat: c.lat(), lng: c.lng(), zoom });
+        }
+
         const ne = bounds.getNorthEast();
         const sw = bounds.getSouthWest();
         const key = `${sw.lat().toFixed(3)},${sw.lng().toFixed(3)},${ne.lat().toFixed(3)},${ne.lng().toFixed(3)},${Math.round(zoom)}`;
         if (key === lastKey && dataRef.current.ok) return;
 
-        const c = bounds.getCenter();
         anchorLatLng = new google.maps.LatLng(
           Math.round(c.lat() * 100) / 100,
           Math.round(c.lng() * 100) / 100
@@ -426,6 +549,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
           if (cancelled || fetchAbort.signal.aborted) return;
 
           dataRef.current = payload;
+          setLiveWeather(payload.weather);
           hasMask = payload.ok;
           maskDirty = true;
           if (payload.ok) lastKey = key;
@@ -433,13 +557,13 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
           const wKmh = Math.round(payload.weather.windSpeedKmh);
           setStatus(
             payload.ok
-              ? `💨 ${wKmh} km/h · 🌊 ${payload.waterPolygons.length} · 🌲 ${payload.forestPolygons.length} · 🛣 ${payload.roads.length}`
-              : `💨 ${wKmh} km/h · Chmury (${payload.error || 'brak danych'})`
+              ? `💨 ${wKmh} km/h · 🌊 ${payload.waterPolygons.length} · 🌲 ${payload.forestPolygons.length}`
+              : `💨 ${wKmh} km/h`
           );
         } catch (err) {
           if (fetchAbort?.signal.aborted || cancelled) return;
           const msg = err instanceof Error ? err.message : 'sieć';
-          setStatus(`Chmury 3D · ${msg}`);
+          setStatus(`Open-Meteo · ${msg}`);
         }
       }, 280);
     };
@@ -461,7 +585,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     ];
     scheduleFetch();
 
-    // Rasteryzacja wektorów do maski RGB (R=woda, G=piasek, B=lasy/łąki)
     const redrawMask = () => {
       if (!maskCtx || !gl || !maskTex) return;
       const proj = overlay.getProjection();
@@ -475,13 +598,10 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       maskCtx.globalCompositeOperation = 'source-over';
       maskCtx.fillStyle = '#000000';
       maskCtx.fillRect(0, 0, mw, mh);
-
-      // Sumowanie niezależnych kanałów RGB
       maskCtx.globalCompositeOperation = 'lighter';
 
       const { waterPolygons, forestPolygons, sandPolygons } = dataRef.current;
 
-      // B: lasy, łąki, krzewy
       if (forestPolygons.length > 0) {
         maskCtx.fillStyle = 'rgb(0, 0, 255)';
         for (const poly of forestPolygons) {
@@ -497,7 +617,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         }
       }
 
-      // G: pustynie / piasek
       if (sandPolygons.length > 0) {
         maskCtx.fillStyle = 'rgb(0, 255, 0)';
         for (const poly of sandPolygons) {
@@ -513,7 +632,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         }
       }
 
-      // R: woda (obsługa wysp przez evenodd + uszczelnienie krawędzi kafelków 1.5px)
       if (waterPolygons.length > 0) {
         maskCtx.fillStyle = 'rgb(255, 0, 0)';
         maskCtx.strokeStyle = 'rgb(255, 0, 0)';
@@ -540,7 +658,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
       maskDirty = false;
     };
 
-    // Pętla 60 FPS: WebGL Shader + ruch na drogach
     let raf = 0;
     const t0 = performance.now();
 
@@ -596,7 +713,6 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
 
-      // Animacja pojazdów / świateł po prawdziwych drogach OSM
       if (fxCtx && proj && hasMask) {
         const dpr = fxCanvas.width / cssW;
         fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
@@ -604,11 +720,9 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         fxCtx.scale(dpr, dpr);
 
         const roads = dataRef.current.roads;
-        if (roads.length > 0 && zoom >= 12) {
+        if (roads.length > 0 && zoom >= 12 && isNight) {
           for (let rIdx = 0; rIdx < roads.length; rIdx++) {
             const road = roads[rIdx];
-            if (!isNight && zoom < 15 && road.kind !== 'major') continue;
-
             const pts: Array<{ x: number; y: number }> = [];
             let totalLen = 0;
             for (let i = 0; i < road.points.length; i++) {
@@ -624,7 +738,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
             }
             if (pts.length < 2 || totalLen < 24) continue;
 
-            if (isNight && road.kind === 'major') {
+            if (road.kind === 'major') {
               fxCtx.strokeStyle = 'rgba(251, 191, 36, 0.22)';
               fxCtx.lineWidth = 3.5;
               fxCtx.beginPath();
@@ -633,7 +747,7 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
               fxCtx.stroke();
             }
 
-            const count = Math.min(isNight ? 5 : 3, Math.max(1, Math.floor(totalLen / (isNight ? 80 : 165))));
+            const count = Math.min(5, Math.max(1, Math.floor(totalLen / 85)));
             const speedPx = (road.kind === 'major' ? 42 : 22) * Math.max(0.55, (zoom - 11) * 0.35);
 
             for (let c = 0; c < count; c++) {
@@ -653,27 +767,15 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
                   const ux = ((b.x - a.x) / seg) * dir;
                   const uy = ((b.y - a.y) / seg) * dir;
 
-                  if (isNight) {
-                    fxCtx.fillStyle = 'rgba(255, 248, 220, 0.96)';
-                    fxCtx.beginPath();
-                    fxCtx.arc(vx + ux * 2.0, vy + uy * 2.0, 2.3, 0, Math.PI * 2);
-                    fxCtx.fill();
+                  fxCtx.fillStyle = 'rgba(255, 248, 220, 0.96)';
+                  fxCtx.beginPath();
+                  fxCtx.arc(vx + ux * 2.0, vy + uy * 2.0, 2.3, 0, Math.PI * 2);
+                  fxCtx.fill();
 
-                    fxCtx.fillStyle = 'rgba(244, 63, 94, 0.92)';
-                    fxCtx.beginPath();
-                    fxCtx.arc(vx - ux * 2.4, vy - uy * 2.4, 1.9, 0, Math.PI * 2);
-                    fxCtx.fill();
-                  } else {
-                    fxCtx.fillStyle = 'rgba(15, 23, 42, 0.52)';
-                    fxCtx.beginPath();
-                    fxCtx.arc(vx + 1.2, vy + 1.2, 2.2, 0, Math.PI * 2);
-                    fxCtx.fill();
-
-                    fxCtx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-                    fxCtx.beginPath();
-                    fxCtx.arc(vx, vy, 1.8, 0, Math.PI * 2);
-                    fxCtx.fill();
-                  }
+                  fxCtx.fillStyle = 'rgba(244, 63, 94, 0.92)';
+                  fxCtx.beginPath();
+                  fxCtx.arc(vx - ux * 2.4, vy - uy * 2.4, 1.9, 0, Math.PI * 2);
+                  fxCtx.fill();
                   break;
                 }
                 accDist += seg;
@@ -700,6 +802,32 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
     };
   }, [map]);
 
+  const geniePrompt = buildGeniePrompt(genieMode, viewCoords, liveWeather, nightMode);
+
+  const triggerCleanFrame = () => {
+    if (map) {
+      map.setTilt(45);
+      const z = map.getZoom() ?? 12;
+      if (z < 16) map.setZoom(16);
+    }
+    setEnabled(false);
+    setCleanCapture(true);
+    onCleanCaptureChange?.(true);
+    if (cleanTimerRef.current) clearTimeout(cleanTimerRef.current);
+    cleanTimerRef.current = setTimeout(() => {
+      setCleanCapture(false);
+      onCleanCaptureChange?.(false);
+    }, 6000);
+  };
+
+  const handleCopyPrompt = async () => {
+    const ok = await copyTextSafe(geniePrompt);
+    if (ok) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2400);
+    }
+  };
+
   return (
     <>
       <canvas
@@ -713,74 +841,238 @@ export function LivingTerrainLayer({ map }: { map: google.maps.Map | null }) {
         style={{ position: 'fixed', pointerEvents: 'none', zIndex: 6 }}
       />
 
-      <div
-        ref={panelRef}
-        style={{
-          position: 'fixed',
-          top: 62,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 999,
-          pointerEvents: 'auto',
-          touchAction: 'manipulation',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 8,
-          padding: '6px 12px',
-          borderRadius: 999,
-          background: nightMode ? 'rgba(8, 15, 32, 0.92)' : 'rgba(6, 46, 36, 0.90)',
-          border: '1px solid rgba(110, 231, 183, 0.50)',
-          backdropFilter: 'blur(10px)',
-          WebkitBackdropFilter: 'blur(10px)',
-          color: '#ecfdf5',
-          fontSize: 11.5,
-          fontFamily: 'system-ui, sans-serif',
-          boxShadow: '0 8px 20px rgba(0,0,0,0.34)',
-          maxWidth: '94vw',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setEnabled((v) => !v)}
+      {!cleanCapture && (
+        <div
+          ref={panelRef}
           style={{
-            border: 0,
-            borderRadius: 999,
-            padding: '5px 12px',
-            background: enabled ? '#10b981' : 'rgba(255,255,255,0.20)',
-            color: enabled ? '#022c22' : '#fff',
-            fontWeight: 700,
-            fontSize: 11,
-            cursor: 'pointer',
+            position: 'fixed',
+            top: 62,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 999,
+            pointerEvents: 'auto',
             touchAction: 'manipulation',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            padding: '5px 10px',
+            borderRadius: 999,
+            background: nightMode ? 'rgba(8, 15, 32, 0.92)' : 'rgba(6, 46, 36, 0.90)',
+            border: '1px solid rgba(110, 231, 183, 0.50)',
+            backdropFilter: 'blur(10px)',
+            WebkitBackdropFilter: 'blur(10px)',
+            color: '#ecfdf5',
+            fontSize: 11.5,
+            fontFamily: 'system-ui, sans-serif',
+            boxShadow: '0 8px 20px rgba(0,0,0,0.34)',
+            maxWidth: '96vw',
           }}
         >
-          Żywy Teren: {enabled ? 'ON' : 'OFF'}
-        </button>
+          <button
+            type="button"
+            onClick={() => setGenieOpen((v) => !v)}
+            style={{
+              border: 0,
+              borderRadius: 999,
+              padding: '5px 12px',
+              background: genieOpen
+                ? 'linear-gradient(135deg, #34d399, #38bdf8)'
+                : 'linear-gradient(135deg, #10b981, #0284c7)',
+              color: '#022c22',
+              fontWeight: 800,
+              fontSize: 11,
+              cursor: 'pointer',
+              touchAction: 'manipulation',
+            }}
+          >
+            🌀 Portal Genie
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setNightMode((v) => !v)}
+          <button
+            type="button"
+            onClick={() => setEnabled((v) => !v)}
+            style={{
+              border: 0,
+              borderRadius: 999,
+              padding: '5px 10px',
+              background: enabled ? '#10b981' : 'rgba(255,255,255,0.16)',
+              color: enabled ? '#022c22' : '#fff',
+              fontWeight: 700,
+              fontSize: 11,
+              cursor: 'pointer',
+              touchAction: 'manipulation',
+            }}
+          >
+            Shader: {enabled ? 'ON' : 'OFF'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setNightMode((v) => !v)}
+            style={{
+              border: 0,
+              borderRadius: 999,
+              padding: '5px 10px',
+              background: nightMode ? '#f59e0b' : 'rgba(255,255,255,0.16)',
+              color: nightMode ? '#0f172a' : '#fff',
+              fontWeight: 700,
+              fontSize: 11,
+              cursor: 'pointer',
+              touchAction: 'manipulation',
+            }}
+          >
+            {nightMode ? '🌙 Noc' : '☀ Dzień'}
+          </button>
+
+          <span style={{ color: '#a7f3d0', fontSize: 10.5, whiteSpace: 'nowrap' }}>
+            {status}
+          </span>
+        </div>
+      )}
+
+      {!cleanCapture && genieOpen && (
+        <div
+          ref={modalRef}
           style={{
-            border: 0,
-            borderRadius: 999,
-            padding: '5px 12px',
-            background: nightMode ? '#f59e0b' : 'rgba(255,255,255,0.20)',
-            color: nightMode ? '#0f172a' : '#fff',
-            fontWeight: 700,
-            fontSize: 11,
-            cursor: 'pointer',
-            touchAction: 'manipulation',
+            position: 'fixed',
+            bottom: 66,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 1000,
+            width: 'min(520px, calc(100vw - 24px))',
+            maxHeight: '68dvh',
+            overflowY: 'auto',
+            padding: 14,
+            borderRadius: 16,
+            background: 'rgba(5, 24, 20, 0.94)',
+            border: '1px solid rgba(52, 211, 153, 0.45)',
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            color: '#ecfdf5',
+            fontFamily: 'system-ui, sans-serif',
+            boxShadow: '0 16px 40px rgba(0,0,0,0.52)',
+            touchAction: 'pan-y',
           }}
         >
-          {nightMode ? '🌙 Noc' : '☀ Dzień'}
-        </button>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#6ee7b7' }}>
+                🌀 Portal Genie · Test kadru terenu
+              </div>
+              <div style={{ fontSize: 11, color: '#a7f3d0', opacity: 0.9 }}>
+                {viewCoords.lat.toFixed(4)}°N, {viewCoords.lng.toFixed(4)}°E · Wiatr {Math.round(liveWeather.windSpeedKmh)} km/h ({compassDirection(liveWeather.windDirDeg)})
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGenieOpen(false)}
+              style={{
+                border: '1px solid rgba(255,255,255,0.2)',
+                borderRadius: 999,
+                padding: '4px 10px',
+                background: 'rgba(255,255,255,0.08)',
+                color: '#fff',
+                fontSize: 11,
+                cursor: 'pointer',
+              }}
+            >
+              Zamknij
+            </button>
+          </div>
 
-        <span style={{ color: '#a7f3d0', fontSize: 10.5, whiteSpace: 'nowrap' }}>
-          {status}
-        </span>
-      </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {(
+              [
+                ['drone', '🚁 Lot dronem (45°)'],
+                ['walk', '🚶 Spacer 1. os.'],
+                ['whatif', '⚡ Co by było gdyby'],
+              ] as Array<[GenieMode, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setGenieMode(id)}
+                style={{
+                  border: '1px solid rgba(110, 231, 183, 0.35)',
+                  borderRadius: 999,
+                  padding: '5px 10px',
+                  background: genieMode === id ? '#10b981' : 'rgba(255,255,255,0.08)',
+                  color: genieMode === id ? '#022c22' : '#d1fae5',
+                  fontWeight: 700,
+                  fontSize: 11,
+                  cursor: 'pointer',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <button
+              type="button"
+              onClick={triggerCleanFrame}
+              style={{
+                flex: '1 1 200px',
+                border: 0,
+                borderRadius: 10,
+                padding: '9px 12px',
+                background: 'linear-gradient(135deg, #0ea5e9, #10b981)',
+                color: '#022c22',
+                fontWeight: 800,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              1. Czysty kadr 45° (ukryj UI na 6s)
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyPrompt}
+              style={{
+                flex: '1 1 160px',
+                border: '1px solid rgba(110, 231, 183, 0.5)',
+                borderRadius: 10,
+                padding: '9px 12px',
+                background: copied ? '#10b981' : 'rgba(16, 185, 129, 0.18)',
+                color: copied ? '#022c22' : '#ecfdf5',
+                fontWeight: 800,
+                fontSize: 12,
+                cursor: 'pointer',
+              }}
+            >
+              {copied ? '✓ Skopiowano prompt!' : '2. Kopiuj prompt do Genie'}
+            </button>
+          </div>
+
+          <textarea
+            readOnly
+            value={geniePrompt}
+            rows={5}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              borderRadius: 10,
+              border: '1px solid rgba(110, 231, 183, 0.25)',
+              background: 'rgba(0, 0, 0, 0.35)',
+              color: '#d1fae5',
+              fontSize: 11,
+              lineHeight: 1.4,
+              padding: 8,
+              resize: 'none',
+              userSelect: 'text',
+              WebkitUserSelect: 'text',
+            }}
+          />
+
+          <div style={{ marginTop: 8, fontSize: 10.5, color: '#99f6e4', lineHeight: 1.4 }}>
+            Jak przetestować: najedź na brzeg Jeziora Mietkowskiego → kliknij <strong>1. Czysty kadr 45°</strong> i zrób zrzut ekranu na iPadzie (bez pasków) → kliknij <strong>2. Kopiuj prompt</strong> → wrzuć zrzut i prompt do <strong>Project Genie (Genie 4)</strong>.
+          </div>
+        </div>
+      )}
     </>
   );
 }

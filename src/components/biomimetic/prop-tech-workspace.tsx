@@ -60,6 +60,7 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
   const [mapReady, setMapReady] = useState(false);
   const [lupaPoints, setLupaPoints] = useState<LupaPoint[]>([]);
   const [selectedProperty, setSelectedProperty] = useState<WorkspaceProperty | null>(null);
+  const [cleanCapture, setCleanCapture] = useState(false);
 
   const lupaTargets = useMemo<LupaTarget[]>(() => {
     if (properties.length === 0) {
@@ -330,12 +331,14 @@ export function PropTechWorkspace({ properties }: { properties: WorkspacePropert
       </div>}
       {mapReady && mapRef.current && (
         <>
-        <LivingTerrainLayer map={mapReady ? mapRef.current : null} />
-      <SprytoLupaOverlay
+        <LivingTerrainLayer map={mapReady ? mapRef.current : null} onCleanCaptureChange={setCleanCapture} />
+      <div style={cleanCapture ? { opacity: 0, pointerEvents: "none" } : undefined}>
+        <SprytoLupaOverlay
           mainMap={mapRef.current}
           points={lupaPoints}
           onPointActivate={activateLupaPoint}
         />
+      </div>
       </>
       )}
       {selectedProperty && (
