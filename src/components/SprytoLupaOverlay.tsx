@@ -7,6 +7,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { createPluginHost } from '@/lib/sprytolupa/pluginRegistry';
 import { dzialkiXray, energiaNegatyw, naturaRelief } from '@/lib/sprytolupa/plugins/corePlugins';
 import { mauritaniaMineralsPlugin } from '../../lib/sprytolupa/plugins/mauritaniaMinerals';
+import { SprytolupaWalkthrough } from './sprytolupa-walkthrough';
+import { configureMapWorker } from '@/lib/sprytolupa/map-worker';
 
 export type IntentCategory = 'all' | 'dzialki' | 'energia' | 'natura';
 
@@ -118,6 +120,8 @@ export default function SprytoLupaOverlay({
   const wormholeActiveRef = useRef(false);
   const askControllerRef = useRef<AbortController | null>(null);
   const pluginHostRef = useRef<ReturnType<typeof createPluginHost> | null>(null);
+  const lensPositionRef = useRef<{ lat: number; lng: number } | null>(null);
+  const [walkthroughPoint, setWalkthroughPoint] = useState<{ lat: number; lng: number } | null>(null);
   const [intent, setIntent] = useState<IntentCategory>('all');
   const [edgeMode, setEdgeMode] = useState(true);
   const [gyroState, setGyroState] = useState<'off' | 'on' | 'blocked'>('off');
@@ -176,6 +180,7 @@ export default function SprytoLupaOverlay({
       return;
     }
 
+    configureMapWorker();
     const lensMap = new maplibregl.Map({
       container,
       center: [center.lng(), center.lat()],
@@ -225,6 +230,7 @@ export default function SprytoLupaOverlay({
         bearing: mainMap.getHeading() ?? 0,
         pitch: mainMap.getTilt() ?? 0,
       };
+      lensPositionRef.current = { lat: view.lat, lng: view.lng };
       if (lastView && lastView.lng === view.lng && lastView.lat === view.lat &&
           lastView.zoom === view.zoom && lastView.bearing === view.bearing && lastView.pitch === view.pitch) return;
       if (!lastView || lastView.lng !== view.lng || lastView.lat !== view.lat || lastView.zoom !== view.zoom) {
@@ -290,6 +296,7 @@ export default function SprytoLupaOverlay({
     ];
 
     return () => {
+      lensPositionRef.current = null;
       clearTimeout(xrayTimer);
       xrayController?.abort();
       syncLensRef.current = () => {};
@@ -621,6 +628,7 @@ export default function SprytoLupaOverlay({
     let pinch: { distance: number; zoom: number; anchor: google.maps.LatLng; gestureHandling: string | undefined } | null = null;
     let mapTap: { id: number; x: number; y: number; time: number } | null = null;
     const onMapTouchStart = (event: TouchEvent) => {
+      if (event.target instanceof Element && event.target.closest('[data-sprytolupa-walkthrough]')) return;
       if (event.touches.length > 1) {
         multiTouchActive = true;
         mapTap = null;
@@ -1147,7 +1155,13 @@ export default function SprytoLupaOverlay({
       )}
 
       {/* Dolny pasek sterowania */}
-      <div style={{ ...pillStyle, bottom: 16 }}>
+      <div style={{ ...pillStyle, bottom: 16, maxWidth: '96vw', justifyContent: 'center', flexWrap: 'wrap' }}>
+        <button onClick={() => {
+          if (lensPositionRef.current) setWalkthroughPoint({ ...lensPositionRef.current });
+          else setStatusMsg('Poczekaj na pozycję Sprytolupy.');
+        }} style={btnStyle(false)}>
+          Spacer 3D
+        </button>
         <button onClick={() => setEdgeMode((v) => !v)} style={btnStyle(edgeMode)}>
           Nad palcem: {edgeMode ? 'ON' : 'OFF'}
         </button>
@@ -1158,6 +1172,7 @@ export default function SprytoLupaOverlay({
           Światło
         </button>
       </div>
+      {walkthroughPoint && <SprytolupaWalkthrough point={walkthroughPoint} onClose={() => setWalkthroughPoint(null)} />}
     </div>
   );
 }

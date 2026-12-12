@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+[data-sprytolupa-walkthrough] button,
+[data-sprytolupa-walkthrough] select,
+[data-sprytolupa-walkthrough] input[type="date"] {
+  border: 1px solid #6a9482;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: #193d31;
+  color: #fff;
+}
+
+[data-sprytolupa-walkthrough] button {
+  cursor: pointer;
+}
+
+[data-sprytolupa-walkthrough] button[aria-pressed="true"] {
+  background: #a7f3d0;
+  color: #09291e;
+}
+
 .font-scifi {
   font-family: var(--font-engraved), sans-serif;
   letter-spacing: 0.08em;

@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@google/earthengine"],
+  outputFileTracingIncludes: {
+    "/api/sprytolupa/map-worker": ["./node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs"],
+  },
   images: {
     remotePatterns: [
       { protocol: "https", hostname: "**.supabase.co" },

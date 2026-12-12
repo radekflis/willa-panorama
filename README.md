@@ -61,3 +61,17 @@ przybliżony środek, nie współrzędne palca. Publiczne endpointy
 `/api/geo/insights` i `/api/geo/route` wymagają przed wdrożeniem ograniczenia
 dostępu lub liczby wywołań oraz limitów kosztów Google Cloud. Dostępność tras
 i danych zależy od lokalizacji i konfiguracji usług.
+
+## Prototyp spaceru 3D
+
+Przycisk „Spacer 3D” otwiera punkt aktualnie znajdujący się pod SprytoLupą.
+Mapa wykorzystuje obraz Esri World Imagery oraz wysokości AWS Terrarium;
+opcjonalnie pokazuje istniejące nakładki GUGiK lub Macrostrat. Dostępność,
+aktualność i licencje danych zależą od dostawców. Widoczne w mapie 3D
+prostopadłościenne przybliżenie i wnętrze to wyłącznie model pokazowy 10 × 8 m,
+nie projekt budynku ani granica działki. Kolor materiału można zmieniać.
+W widoku wnętrza strzałki przesuwają kamerę, a przeciąganie obraca widok.
+Data i godzina są podawane w UTC; przybliżona pozycja słońca steruje
+oświetleniem wnętrza, ale nie cieniami mapy. Nie są to obliczenia projektowe.
+Prototyp nie importuje jeszcze rzutów, IFC ani modeli 3D użytkownika; nie
+wykorzystuje też automatycznie katalogu źródeł Supabase.
