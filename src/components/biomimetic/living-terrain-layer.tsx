@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { GenieArchitectPortal } from './genie-architect-portal';
 
-type Pt = [number, number]; // [lat, lng]
-type GenieMode = 'drone' | 'walk' | 'whatif';
+type Pt = [number, number];
 
 interface TerrainPayload {
   ok: boolean;
@@ -196,87 +196,6 @@ function compileShader(gl: WebGLRenderingContext, type: number, src: string) {
   return sh;
 }
 
-function compassDirection(deg: number): string {
-  const dirs = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
-  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
-  return dirs[idx];
-}
-
-function buildGeniePrompt(
-  mode: GenieMode,
-  coords: { lat: number; lng: number; zoom: number },
-  weather: TerrainPayload['weather'],
-  isNight: boolean
-): string {
-  const windKmh = Math.round(weather.windSpeedKmh);
-  const windFrom = compassDirection(weather.windDirDeg);
-  const skyDesc =
-    weather.cloudCover > 0.7
-      ? 'soft overcast daylight with diffused shadows'
-      : weather.cloudCover > 0.35
-      ? 'crisp natural sunlight with drifting cloud shadows across the landscape'
-      : 'clear crisp natural sunlight with sharp reflections';
-  const lighting = isNight
-    ? 'twilight blue-hour transitioning to night, warm distant village and road lights reflecting gently on water'
-    : skyDesc;
-
-  const baseGrounding =
-    `Photorealistic real-world aerial environment strictly grounded in the reference satellite image ` +
-    `(location ${coords.lat.toFixed(4)}N, ${coords.lng.toFixed(4)}E). ` +
-    `Preserve exact shoreline geometry, water bodies, embankments, roads, buildings, and tree lines from the reference image without inventing fantasy structures. ` +
-    `Lighting: ${lighting}. ` +
-    `Live physics: steady ${windKmh} km/h breeze blowing from the ${windFrom}, creating fine directional ripples and gentle shoreline waves lapping against the bank, subtle swaying of tree canopies and tall grass.`;
-
-  if (mode === 'drone') {
-    return (
-      `${baseGrounding} ` +
-      `Camera: smooth, stabilized cinematic drone flight starting from the exact 45-degree oblique perspective of the reference image, allowing slow forward glide and gentle banking over the water and shoreline. ` +
-      `Ambient audio: realistic outdoor breeze, soft lapping water against the shore, distant rustling leaves, no music.`
-    );
-  }
-
-  if (mode === 'walk') {
-    return (
-      `${baseGrounding} ` +
-      `Camera: smooth first-person human eye-level exploration starting on the shoreline path visible in the reference image, walking freely along the embankment and trees with natural depth, gravel texture, and realistic water reflections. ` +
-      `Ambient audio: footsteps on natural ground, wind in the trees, gentle waves lapping nearby, distant birds, no music.`
-    );
-  }
-
-  return (
-    `${baseGrounding} ` +
-    `Camera: stabilized low-altitude inspection drone for real-estate and land-investment scouting. ` +
-    `Keep the terrain hyper-realistic and physically consistent so the viewer can interactively test live weather shifts, golden-hour sun angles, and subtle modern architectural or solar energy additions along the land parcel. ` +
-    `Ambient audio: natural outdoor wind and subtle water ambience, no music.`
-  );
-}
-
-async function copyTextSafe(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fallback poniżej dla Safari iPadOS
-  }
-  try {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.top = '-9999px';
-    document.body.appendChild(ta);
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    const ok = document.execCommand('copy');
-    document.body.removeChild(ta);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
 export function LivingTerrainLayer({
   map,
   onCleanCaptureChange,
@@ -287,17 +206,13 @@ export function LivingTerrainLayer({
   const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fxCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
-  const modalRef = useRef<HTMLDivElement | null>(null);
   const cleanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Domyślnie OFF, aby czysty satelita Google był gotowy do pracy i zrzutów pod Genie
   const [enabled, setEnabled] = useState(false);
   const [nightMode, setNightMode] = useState(false);
   const [status, setStatus] = useState('Satelita · Open-Meteo');
   const [genieOpen, setGenieOpen] = useState(false);
-  const [genieMode, setGenieMode] = useState<GenieMode>('drone');
   const [cleanCapture, setCleanCapture] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [viewCoords, setViewCoords] = useState({ lat: 50.967, lng: 16.615, zoom: 16 });
   const [liveWeather, setLiveWeather] = useState<TerrainPayload['weather']>({
     windSpeedKmh: 12,
@@ -320,13 +235,10 @@ export function LivingTerrainLayer({
     weather: { windSpeedKmh: 12, windDirDeg: 250, cloudCover: 0.45, precipitation: 0 },
   });
 
-  // Natywna izolacja dotyku na pasku sterowania (Safari iPadOS)
   useEffect(() => {
     const el = panelRef.current;
     if (!el) return;
-    const stopNative = (ev: Event) => {
-      ev.stopPropagation();
-    };
+    const stopNative = (ev: Event) => ev.stopPropagation();
     el.addEventListener('pointerdown', stopNative);
     el.addEventListener('pointerup', stopNative);
     el.addEventListener('touchstart', stopNative);
@@ -339,25 +251,6 @@ export function LivingTerrainLayer({
     };
   }, [cleanCapture]);
 
-  // Natywna izolacja dotyku w modalu Portal Genie
-  useEffect(() => {
-    const el = modalRef.current;
-    if (!el) return;
-    const stopNative = (ev: Event) => {
-      ev.stopPropagation();
-    };
-    el.addEventListener('pointerdown', stopNative);
-    el.addEventListener('pointerup', stopNative);
-    el.addEventListener('touchstart', stopNative);
-    el.addEventListener('touchend', stopNative);
-    return () => {
-      el.removeEventListener('pointerdown', stopNative);
-      el.removeEventListener('pointerup', stopNative);
-      el.removeEventListener('touchstart', stopNative);
-      el.removeEventListener('touchend', stopNative);
-    };
-  }, [genieOpen, cleanCapture]);
-
   useEffect(() => {
     return () => {
       if (cleanTimerRef.current) clearTimeout(cleanTimerRef.current);
@@ -365,7 +258,6 @@ export function LivingTerrainLayer({
     };
   }, [onCleanCaptureChange]);
 
-  // Fotograficzna gradacja Dzień / Noc na Google Maps
   useEffect(() => {
     if (!map) return;
     const div = map.getDiv();
@@ -802,8 +694,6 @@ export function LivingTerrainLayer({
     };
   }, [map]);
 
-  const geniePrompt = buildGeniePrompt(genieMode, viewCoords, liveWeather, nightMode);
-
   const triggerCleanFrame = () => {
     if (map) {
       map.setTilt(45);
@@ -818,14 +708,6 @@ export function LivingTerrainLayer({
       setCleanCapture(false);
       onCleanCaptureChange?.(false);
     }, 6000);
-  };
-
-  const handleCopyPrompt = async () => {
-    const ok = await copyTextSafe(geniePrompt);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2400);
-    }
   };
 
   return (
@@ -933,145 +815,12 @@ export function LivingTerrainLayer({
       )}
 
       {!cleanCapture && genieOpen && (
-        <div
-          ref={modalRef}
-          style={{
-            position: 'fixed',
-            bottom: 66,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 1000,
-            width: 'min(520px, calc(100vw - 24px))',
-            maxHeight: '68dvh',
-            overflowY: 'auto',
-            padding: 14,
-            borderRadius: 16,
-            background: 'rgba(5, 24, 20, 0.94)',
-            border: '1px solid rgba(52, 211, 153, 0.45)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
-            color: '#ecfdf5',
-            fontFamily: 'system-ui, sans-serif',
-            boxShadow: '0 16px 40px rgba(0,0,0,0.52)',
-            touchAction: 'pan-y',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#6ee7b7' }}>
-                🌀 Portal Genie · Test kadru terenu
-              </div>
-              <div style={{ fontSize: 11, color: '#a7f3d0', opacity: 0.9 }}>
-                {viewCoords.lat.toFixed(4)}°N, {viewCoords.lng.toFixed(4)}°E · Wiatr {Math.round(liveWeather.windSpeedKmh)} km/h ({compassDirection(liveWeather.windDirDeg)})
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setGenieOpen(false)}
-              style={{
-                border: '1px solid rgba(255,255,255,0.2)',
-                borderRadius: 999,
-                padding: '4px 10px',
-                background: 'rgba(255,255,255,0.08)',
-                color: '#fff',
-                fontSize: 11,
-                cursor: 'pointer',
-              }}
-            >
-              Zamknij
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-            {(
-              [
-                ['drone', '🚁 Lot dronem (45°)'],
-                ['walk', '🚶 Spacer 1. os.'],
-                ['whatif', '⚡ Co by było gdyby'],
-              ] as Array<[GenieMode, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setGenieMode(id)}
-                style={{
-                  border: '1px solid rgba(110, 231, 183, 0.35)',
-                  borderRadius: 999,
-                  padding: '5px 10px',
-                  background: genieMode === id ? '#10b981' : 'rgba(255,255,255,0.08)',
-                  color: genieMode === id ? '#022c22' : '#d1fae5',
-                  fontWeight: 700,
-                  fontSize: 11,
-                  cursor: 'pointer',
-                }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            <button
-              type="button"
-              onClick={triggerCleanFrame}
-              style={{
-                flex: '1 1 200px',
-                border: 0,
-                borderRadius: 10,
-                padding: '9px 12px',
-                background: 'linear-gradient(135deg, #0ea5e9, #10b981)',
-                color: '#022c22',
-                fontWeight: 800,
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              1. Czysty kadr 45° (ukryj UI na 6s)
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopyPrompt}
-              style={{
-                flex: '1 1 160px',
-                border: '1px solid rgba(110, 231, 183, 0.5)',
-                borderRadius: 10,
-                padding: '9px 12px',
-                background: copied ? '#10b981' : 'rgba(16, 185, 129, 0.18)',
-                color: copied ? '#022c22' : '#ecfdf5',
-                fontWeight: 800,
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              {copied ? '✓ Skopiowano prompt!' : '2. Kopiuj prompt do Genie'}
-            </button>
-          </div>
-
-          <textarea
-            readOnly
-            value={geniePrompt}
-            rows={5}
-            style={{
-              width: '100%',
-              boxSizing: 'border-box',
-              borderRadius: 10,
-              border: '1px solid rgba(110, 231, 183, 0.25)',
-              background: 'rgba(0, 0, 0, 0.35)',
-              color: '#d1fae5',
-              fontSize: 11,
-              lineHeight: 1.4,
-              padding: 8,
-              resize: 'none',
-              userSelect: 'text',
-              WebkitUserSelect: 'text',
-            }}
-          />
-
-          <div style={{ marginTop: 8, fontSize: 10.5, color: '#99f6e4', lineHeight: 1.4 }}>
-            Jak przetestować: najedź na brzeg Jeziora Mietkowskiego → kliknij <strong>1. Czysty kadr 45°</strong> i zrób zrzut ekranu na iPadzie (bez pasków) → kliknij <strong>2. Kopiuj prompt</strong> → wrzuć zrzut i prompt do <strong>Project Genie (Genie 4)</strong>.
-          </div>
-        </div>
+        <GenieArchitectPortal
+          coords={viewCoords}
+          weather={liveWeather}
+          onClose={() => setGenieOpen(false)}
+          onCleanCapture={triggerCleanFrame}
+        />
       )}
     </>
   );
