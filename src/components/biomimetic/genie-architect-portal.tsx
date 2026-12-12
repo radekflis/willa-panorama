@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, InteractionWebRTCTransport } from '@google/genai';
 
 type HouseStyle = 'barn' | 'villa' | 'timber';
 type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
 type TimeOfDayId = 'dawn' | 'noon' | 'golden' | 'night';
 
 interface GenieSession {
-  transport?: { setVideoElement?: (el: HTMLVideoElement) => void };
+  transport?: InteractionWebRTCTransport;
   send: (payload: unknown) => Promise<void> | void;
   receive: () => AsyncIterable<{ event_type?: string; error?: { message?: string } }>;
   complete: () => Promise<void>;
@@ -18,7 +18,7 @@ interface GenieSession {
 interface GenieInteractionsClient {
   connect?: (
     id: string,
-    opts: { transport: string; api_version: string },
+    opts: { transport: InteractionWebRTCTransport | 'webrtc'; api_version: string },
     cfg: { timeout_ms: number }
   ) => Promise<GenieSession>;
 }
@@ -166,18 +166,26 @@ export function GenieArchitectPortal({
   const modalRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const sessionRef = useRef<GenieSession | null>(null);
+  const transportRef = useRef<InteractionWebRTCTransport | null>(null);
   const activeIntervalsRef = useRef<Array<ReturnType<typeof setInterval>>>([]);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mediaPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const noFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasVideoFrameRef = useRef(false);
   const stoppingRef = useRef(false);
 
   const [houseStyle, setHouseStyle] = useState<HouseStyle>('barn');
   const [season, setSeason] = useState<SeasonId>('summer');
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDayId>('golden');
-  const [budgetSeconds, setBudgetSeconds] = useState<20 | 30 | 45>(30);
+  const [budgetSeconds, setBudgetSeconds] = useState<20 | 30 | 45>(20);
   const [refImage, setRefImage] = useState<{ base64: string; kb: number; name: string } | null>(null);
 
   const [phase, setPhase] = useState<'setup' | 'connecting' | 'live' | 'stopping'>('setup');
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [hasVideoFrame, setHasVideoFrame] = useState(false);
+  const [isMuted, setIsMuted] = useState(true);
+  const [needsPlayTap, setNeedsPlayTap] = useState(false);
+  const [diagText, setDiagText] = useState('');
   const [statusMsg, setStatusMsg] = useState('Gotowy do startu sesji 3D WebRTC');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [customSteer, setCustomSteer] = useState('');
@@ -204,18 +212,31 @@ export function GenieArchitectPortal({
     activeIntervalsRef.current = [];
   }, []);
 
+  const clearAuxTimers = useCallback(() => {
+    if (countdownRef.current) {
+      clearInterval(countdownRef.current);
+      countdownRef.current = null;
+    }
+    if (mediaPollRef.current) {
+      clearInterval(mediaPollRef.current);
+      mediaPollRef.current = null;
+    }
+    if (noFrameTimerRef.current) {
+      clearTimeout(noFrameTimerRef.current);
+      noFrameTimerRef.current = null;
+    }
+  }, []);
+
   const stopSession = useCallback(
     async (reason?: string) => {
       if (stoppingRef.current) return;
       stoppingRef.current = true;
       clearSteerTimers();
-      if (countdownRef.current) {
-        clearInterval(countdownRef.current);
-        countdownRef.current = null;
-      }
+      clearAuxTimers();
 
       const active = sessionRef.current;
       sessionRef.current = null;
+      transportRef.current = null;
 
       if (active) {
         setPhase('stopping');
@@ -232,13 +253,18 @@ export function GenieArchitectPortal({
       }
 
       if (videoRef.current) {
+        videoRef.current.pause();
         videoRef.current.srcObject = null;
       }
+      hasVideoFrameRef.current = false;
+      setHasVideoFrame(false);
+      setNeedsPlayTap(false);
+      setDiagText('');
       setPhase('setup');
       setStatusMsg(reason || 'Sesja zakończona bezpiecznie (rozliczanie zatrzymane).');
       stoppingRef.current = false;
     },
-    [clearSteerTimers]
+    [clearAuxTimers, clearSteerTimers]
   );
 
   useEffect(() => {
@@ -345,11 +371,73 @@ export function GenieArchitectPortal({
     }
   };
 
+  const tryPlayVideo = useCallback(async (unmute?: boolean) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playsInline = true;
+    v.setAttribute('playsinline', 'true');
+    v.setAttribute('webkit-playsinline', 'true');
+    if (unmute === true) {
+      v.muted = false;
+      setIsMuted(false);
+    } else if (unmute === false) {
+      v.muted = true;
+      setIsMuted(true);
+    }
+    try {
+      await v.play();
+      setNeedsPlayTap(false);
+    } catch {
+      // Fallback: wymuszamy wyciszenie dla Safari iPadOS
+      v.muted = true;
+      setIsMuted(true);
+      try {
+        await v.play();
+        setNeedsPlayTap(false);
+      } catch {
+        setNeedsPlayTap(true);
+      }
+    }
+  }, []);
+
+  const markVideoReady = useCallback(() => {
+    const v = videoRef.current;
+    if (!v || v.videoWidth <= 0) return;
+    if (!hasVideoFrameRef.current) {
+      hasVideoFrameRef.current = true;
+      setHasVideoFrame(true);
+      setNeedsPlayTap(false);
+      if (noFrameTimerRef.current) {
+        clearTimeout(noFrameTimerRef.current);
+        noFrameTimerRef.current = null;
+      }
+      setStatusMsg('NA ŻYWO · Steruj padem (W/A/S/D + strzałki) i zmieniaj pory roku!');
+    }
+  }, []);
+
   const startLiveSession = async () => {
     setErrorMsg(null);
+    hasVideoFrameRef.current = false;
+    setHasVideoFrame(false);
+    setNeedsPlayTap(false);
+    setIsMuted(true);
     setPhase('connecting');
     setElapsedSec(0);
+    setDiagText('Przygotowanie ekranu wideo iPadOS...');
     setStatusMsg('Tworzenie bezpiecznej sesji Genie 4...');
+
+    // Czekamy 1 klatkę, aby kontener <video> był już widoczny w DOM przed podpięciem WebRTC
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    const videoEl = videoRef.current;
+    if (videoEl) {
+      videoEl.muted = true;
+      videoEl.autoplay = true;
+      videoEl.playsInline = true;
+      videoEl.setAttribute('muted', 'true');
+      videoEl.setAttribute('playsinline', 'true');
+      videoEl.setAttribute('webkit-playsinline', 'true');
+    }
 
     try {
       const res = await fetch('/api/sprytolupa/genie/session', { method: 'POST' });
@@ -358,11 +446,32 @@ export function GenieArchitectPortal({
         throw new Error(data?.error || `Błąd serwera (${res.status})`);
       }
 
-      setStatusMsg('Łączenie wideo 720p + audio 48 kHz przez WebRTC...');
+      setStatusMsg('Łączenie strumienia wideo 720p + audio 48 kHz (WebRTC)...');
       const clientAi = new GoogleGenAI({
         apiKey: data.authToken,
         apiVersion: 'v1beta',
       });
+
+      // Podpinamy <video> w transporcie PRZED connect(), żeby złapać pierwszą ścieżkę wideo
+      const transport = new InteractionWebRTCTransport({
+        videoElement: videoEl,
+        onPeerConnection: (pc) => {
+          const peer = pc as RTCPeerConnection;
+          peer.addEventListener('iceconnectionstatechange', () => {
+            setDiagText(`ICE: ${peer.iceConnectionState}`);
+          });
+          peer.addEventListener('track', (ev: RTCTrackEvent) => {
+            const v = videoRef.current;
+            if (!v) return;
+            const stream = ev.streams?.[0] ?? (transport.remoteMediaStream as unknown as MediaStream | undefined);
+            if (stream && v.srcObject !== stream) {
+              v.srcObject = stream;
+            }
+            void tryPlayVideo(false);
+          });
+        },
+      });
+      transportRef.current = transport;
 
       const interactionsApi = (clientAi as unknown as { interactions?: GenieInteractionsClient }).interactions;
       if (!interactionsApi?.connect) {
@@ -371,16 +480,16 @@ export function GenieArchitectPortal({
 
       const session = await interactionsApi.connect(
         data.interactionId,
-        { transport: 'webrtc', api_version: 'v1beta' },
+        { transport, api_version: 'v1beta' },
         { timeout_ms: 30000 }
       );
       sessionRef.current = session;
 
-      if (videoRef.current) {
-        session.transport?.setVideoElement?.(videoRef.current);
-        void videoRef.current.play().catch(() => {});
+      if (videoEl) {
+        transport.setVideoElement(videoEl);
       }
 
+      // Nasłuch zdarzeń i błędów serwera w tle
       void (async () => {
         try {
           for await (const event of session.receive()) {
@@ -399,7 +508,8 @@ export function GenieArchitectPortal({
         }
       })();
 
-      setStatusMsg('Generowanie świata 3D działki i domu (ok. 5–8 s do 1. klatki)...');
+      // Wysłanie opisu świata 3D (dom nad jeziorem)
+      setStatusMsg('Generowanie 1. klatki domu 3D nad jeziorem (ok. 5–8 s)...');
       const promptText = buildArchitectWorldPrompt(
         houseStyle,
         season,
@@ -421,7 +531,42 @@ export function GenieArchitectPortal({
       await session.send(setupPayload);
 
       setPhase('live');
-      setStatusMsg('NA ŻYWO · Steruj padem (W/A/S/D + strzałki) i zmieniaj pory roku!');
+
+      // Aktywne pilnowanie podpięcia strumienia i odtwarzania w Safari na iPadOS
+      mediaPollRef.current = setInterval(() => {
+        const v = videoRef.current;
+        const tr = transportRef.current;
+        if (!v || !tr) return;
+
+        const remoteStream = tr.remoteMediaStream as unknown as MediaStream | undefined;
+        const videoTracks = remoteStream?.getVideoTracks?.().length ?? 0;
+        const iceState = (tr.peerConnection as RTCPeerConnection | undefined)?.iceConnectionState ?? 'brak';
+
+        if (remoteStream && v.srcObject !== remoteStream) {
+          v.srcObject = remoteStream;
+          void tryPlayVideo(false);
+        } else if (v.srcObject && v.paused && !needsPlayTap) {
+          void tryPlayVideo(false);
+        }
+
+        if (v.videoWidth > 0) {
+          setDiagText(`${v.videoWidth}×${v.videoHeight} · ${iceState}`);
+          markVideoReady();
+        } else {
+          setDiagText(`ICE: ${iceState} · wideo: ${videoTracks} · stan: ${v.readyState}`);
+        }
+      }, 350);
+
+      // Twardy bezpiecznik: jeśli w 14 s nie dotrze pierwsza klatka, automatycznie zamykamy sesję
+      noFrameTimerRef.current = setTimeout(() => {
+        if (!hasVideoFrameRef.current && sessionRef.current) {
+          const tr = transportRef.current;
+          const iceState = (tr?.peerConnection as RTCPeerConnection | undefined)?.iceConnectionState ?? 'nieznany';
+          const tracks = (tr?.remoteMediaStream as unknown as MediaStream | undefined)?.getVideoTracks?.().length ?? 0;
+          setErrorMsg(`Brak klatek wideo po 14s (ICE: ${iceState}, ścieżki: ${tracks}). Sesja zamknięta, by chronić budżet.`);
+          void stopSession('Auto-STOP: brak obrazu po 14s — koszt zatrzymany.');
+        }
+      }, 14000);
 
       const startedAt = Date.now();
       countdownRef.current = setInterval(() => {
@@ -477,10 +622,10 @@ export function GenieArchitectPortal({
       ref={modalRef}
       style={{
         position: 'fixed',
-        inset: phase === 'live' ? 10 : 'auto 12px 16px 12px',
-        margin: phase === 'live' ? 0 : '0 auto',
-        maxWidth: phase === 'live' ? '100%' : 640,
-        maxHeight: phase === 'live' ? 'calc(100dvh - 20px)' : '82dvh',
+        inset: phase === 'live' || phase === 'connecting' ? 10 : 'auto 12px 16px 12px',
+        margin: phase === 'live' || phase === 'connecting' ? 0 : '0 auto',
+        maxWidth: phase === 'live' || phase === 'connecting' ? '100%' : 640,
+        maxHeight: phase === 'live' || phase === 'connecting' ? 'calc(100dvh - 20px)' : '82dvh',
         zIndex: 1100,
         display: 'flex',
         flexDirection: 'column',
@@ -567,7 +712,7 @@ export function GenieArchitectPortal({
           position: 'relative',
           width: '100%',
           aspectRatio: '16 / 9',
-          maxHeight: phase === 'live' ? '58dvh' : 220,
+          maxHeight: phase === 'live' || phase === 'connecting' ? '58dvh' : 220,
           borderRadius: 14,
           overflow: 'hidden',
           background: '#020b09',
@@ -579,10 +724,15 @@ export function GenieArchitectPortal({
           ref={videoRef}
           autoPlay
           playsInline
+          muted={isMuted}
+          onLoadedData={markVideoReady}
+          onPlaying={markVideoReady}
+          onResize={markVideoReady}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
 
-        {phase === 'connecting' && (
+        {/* Czytelny ekran oczekiwania na 1. klatkę z diagnostyką na żywo */}
+        {(phase === 'connecting' || (phase === 'live' && !hasVideoFrame)) && (
           <div
             style={{
               position: 'absolute',
@@ -591,19 +741,67 @@ export function GenieArchitectPortal({
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              background: 'rgba(2, 12, 10, 0.72)',
+              background: 'rgba(2, 12, 10, 0.78)',
               textAlign: 'center',
               padding: 16,
+              gap: 8,
             }}
           >
-            <div style={{ fontSize: 15, fontWeight: 800, color: '#6ee7b7', marginBottom: 6 }}>
-              Łączenie z Genie 4 WebRTC...
+            <div style={{ fontSize: 15, fontWeight: 800, color: '#6ee7b7' }}>
+              {phase === 'connecting' ? 'Łączenie z Genie 4 WebRTC...' : 'Generowanie świata 3D (ok. 5–8 s)...'}
             </div>
             <div style={{ fontSize: 12, color: '#d1fae5' }}>{statusMsg}</div>
+            {diagText && (
+              <div style={{ fontSize: 11, color: '#99f6e4', opacity: 0.85 }}>
+                Diagnostyka: {diagText}
+              </div>
+            )}
+            {needsPlayTap && (
+              <button
+                type="button"
+                onClick={() => void tryPlayVideo(true)}
+                style={{
+                  marginTop: 6,
+                  border: 0,
+                  borderRadius: 999,
+                  padding: '10px 18px',
+                  background: '#10b981',
+                  color: '#022c22',
+                  fontWeight: 900,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                ▶ Pokaż obraz i włącz dźwięk
+              </button>
+            )}
           </div>
         )}
 
-        {phase === 'live' && (
+        {/* Przycisk Włącz/Wycisz dźwięk (Safari wymaga bezpośredniego dotknięcia do odciszenia) */}
+        {phase === 'live' && hasVideoFrame && (
+          <button
+            type="button"
+            onClick={() => void tryPlayVideo(isMuted)}
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: 10,
+              border: '1px solid rgba(110, 231, 183, 0.55)',
+              borderRadius: 999,
+              padding: '6px 12px',
+              background: isMuted ? 'rgba(16, 185, 129, 0.92)' : 'rgba(6, 30, 24, 0.78)',
+              color: isMuted ? '#022c22' : '#ecfdf5',
+              fontWeight: 800,
+              fontSize: 11.5,
+              cursor: 'pointer',
+            }}
+          >
+            {isMuted ? '🔇 Włącz dźwięk' : '🔊 Dźwięk ON'}
+          </button>
+        )}
+
+        {phase === 'live' && hasVideoFrame && (
           <>
             <div
               style={{
@@ -1091,7 +1289,7 @@ export function GenieArchitectPortal({
           </button>
 
           <div style={{ fontSize: 10.5, color: '#99f6e4', lineHeight: 1.4 }}>
-            Wskazówka: dla spaceru <strong>wewnątrz i na zewnątrz domu</strong> najlepiej wystartować <strong>bez</strong> pionowego zrzutu z góry — wtedy Genie 4 od razu postawi Cię przed otwartym tarasem domu nad jeziorem.
+            Na iPadzie wideo rusza wyciszone (wymóg Safari) — po pojawieniu się obrazu stuknij <strong>🔇 Włącz dźwięk</strong>. Jeśli obraz nie dotrze w 14 s, bezpiecznik sam zatrzyma sesję.
           </div>
         </div>
       )}
@@ -1105,7 +1303,7 @@ export function GenieArchitectPortal({
           borderRadius: 8,
         }}
       >
-        {errorMsg ? `⚠ ${errorMsg}` : statusMsg}
+        {errorMsg ? `⚠ ${errorMsg}` : `${statusMsg}${diagText ? ` · ${diagText}` : ''}`}
       </div>
     </div>
   );
